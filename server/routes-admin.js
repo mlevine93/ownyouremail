@@ -16,6 +16,7 @@ import { SMS_PROVIDERS, smsSettings, smsSegments, renderSms, cleanSmsBody, normP
 import { smsUnsubscribe } from './audience.js';
 import { previewImport, importPeople, importSuppressions, toCsv } from './csv.js';
 import { checkDomain } from './dns-check.js';
+import { lintCampaign, checkCampaignBeforeSend } from './linter.js';
 import { RECIPES } from './recipes.js';
 const SHOPIFY_EVENTS = ['Placed Order', 'Started Checkout'];
 import { exportBrand, importBrand } from './portable.js';
@@ -259,6 +260,8 @@ export function adminRoutes(r, app) {
       `UPDATE brands SET name=?, from_name=?, from_email=?, reply_to=?, postal_address=?, website=?, logo_url=?, theme=?, provider=?, provider_config=?, live=?, rate_per_min=?, track_opens=?, track_clicks=?, sms_provider=?, sms_config=?, sms_settings=? WHERE id=?`,
       next.name, next.from_name, next.from_email, next.reply_to, next.postal_address, next.website, next.logo_url, next.theme, next.provider, next.provider_config,
       next.live, next.rate_per_min, next.track_opens, next.track_clicks, next.sms_provider, next.sms_config, next.sms_settings, brand.id);
+    // Opens and clicks only count from the moment tracking is back on; earlier sends could not record them.
+    if (!(brand.track_opens || brand.track_clicks) && (next.track_opens || next.track_clicks)) db.run('UPDATE brands SET tracking_since = ? WHERE id = ?', app.now(), brand.id);
     return { brand: brandOut(app, db.get('SELECT * FROM brands WHERE id = ?', brand.id)) };
   });
 
@@ -775,10 +778,12 @@ export function adminRoutes(r, app) {
     const c = own('campaigns', params.id, brand.id);
     const aud = audienceProfiles(app, brand.id, c.audience, c.channel);
     const pause = sendingPause(app, brand.id, c.channel === 'sms' ? 'sms' : 'email');
-    return { campaign: campaignOut(c), stats: campaignStats(app, c.id), audience: { eligible: aud.eligible.length, total: aud.total, left_out: aud.left_out },
+    return { campaign: campaignOut(c), stats: campaignStats(app, c.id), audience: { eligible: aud.eligible.length, total: aud.total, left_out: aud.left_out, unengaged: aud.unengaged },
       paused: pause ? { until: pause.until, reason: pause.reason } : null,
       send_paused: db.get('SELECT send_paused FROM brands WHERE id = ?', brand.id).send_paused };
   });
+  // The pre-send check shown on the review screen. Stops block approval; warnings are advice.
+  r.get(`${B}/campaigns/:id/check`, async ({ brand, params }) => checkCampaignBeforeSend(app, brand, own('campaigns', params.id, brand.id)));
   r.patch(`${B}/campaigns/:id`, ({ brand, params, body }) => {
     const c = own('campaigns', params.id, brand.id);
     if (c.status !== 'draft') fail(400, 'This campaign is already approved. Cancel it to edit.');
@@ -802,8 +807,10 @@ export function adminRoutes(r, app) {
       if (!brand.from_email) fail(400, 'Add a From address in Settings first.');
       if (!brand.postal_address.trim()) fail(400, 'Add your postal address in Settings first.');
       if (brand.live && brand.provider === 'none') fail(400, 'Connect a sending service in Settings first. (In test mode you can practise without one.)');
+      const { stops } = lintCampaign(app, brand, c);
+      if (stops.length) fail(400, stops[0].text);
     }
-    const aud = audienceProfiles(app, brand.id, c.audience, c.channel);
+    const aud =audienceProfiles(app, brand.id, c.audience, c.channel);
     if (!aud.eligible.length) fail(400, sms ? 'Nobody in this audience has agreed to get texts yet.' : 'Nobody in this audience can receive marketing email yet.');
     if (Number(body.expected) !== aud.eligible.length) fail(409, `The audience changed: it is now ${aud.eligible.length} people. Review and approve again.`);
     const when = body.when === 'now' || !body.when ? app.now() : Number(body.when);

@@ -105,10 +105,15 @@ export async function campaignPage(id) {
   const now = () => ({ name, audience: aud, ...content() });
   setDirty(() => !same(saved, now()));
   const save = async () => { const sent = structuredClone(now()); await api('PATCH', B('/campaigns/' + id), sent); saved = sent; };
-  const leftOut = (n) => (n ? ` ${num(n)} more are in this audience but ${sms ? 'have not agreed to texts or have no mobile number' : 'are not subscribed'}, so they are left out.` : '');
-  const countEl = h('div', { class: 'note' }, `${people(d.audience.eligible)} would get this.` + leftOut(d.audience.left_out));
+  const leftOut = (a) => {
+    const quiet = a.unengaged || 0;
+    const other = (a.left_out || 0) - quiet;
+    return (other ? ` ${num(other)} more are in this audience but ${sms ? 'have not agreed to texts or have no mobile number' : 'are not subscribed'}, so they are left out.` : '')
+      + (quiet ? ` ${num(quiet)} who never open ${quiet === 1 ? 'is' : 'are'} left out.` : '');
+  };
+  const countEl = h('div', { class: 'note' }, `${people(d.audience.eligible)} would get this.` + leftOut(d.audience));
   let t;
-  const recount = () => { clearTimeout(t); t = setTimeout(async () => { try { await save(); const r = await api('GET', B('/campaigns/' + id)); countEl.textContent = `${people(r.audience.eligible)} would get this.` + leftOut(r.audience.left_out); } catch (e) { countEl.textContent = e.message; } }, 300); };
+  const recount = () => { clearTimeout(t); t = setTimeout(async () => { try { await save(); const r = await api('GET', B('/campaigns/' + id)); countEl.textContent = `${people(r.audience.eligible)} would get this.` + leftOut(r.audience); } catch (e) { countEl.textContent = e.message; } }, 300); };
   const toggle = (key, idv) => (on) => { aud[key] = on ? [...new Set([...aud[key], idv])] : aud[key].filter((x) => x !== idv); recount(); };
   const group = (title, key, items) => (items.length ? h('div', { class: 'stack', style: { gap: '6px' } }, h('h3', {}, title), items.map((x) => check(x.name + (x.subscribed != null ? (sms ? ` (${num(x.sms_subscribed)} agreed to texts)` : ` (${num(x.subscribed)} subscribed)`) : ''), aud[key].includes(x.id), toggle(key, x.id)))) : null);
 
@@ -151,6 +156,8 @@ export async function campaignPage(id) {
     check('Every subscriber of this brand', aud.all, (on) => { aud.all = on; recount(); }),
     h('div', { class: 'grid cols-2' }, group('People on these lists', 'lists', lists), group('People in these segments', 'segments', segments)),
     h('div', { class: 'grid cols-2' }, pickSlot, h('div', { class: 'stack', style: { gap: '6px' } }, h('h3', {}, 'People who joined recently'), joinedSel)),
+    sms ? null : h('div', { class: 'stack', style: { gap: '4px' } }, check('Leave out people who never open', !!aud.skip_unengaged, (on) => { aud.skip_unengaged = on; recount(); }),
+      h('small', {}, 'People who joined over 30 days ago and opened or clicked none of their last 5 or more emails in 120 days. Sending to them hurts delivery for everyone else. People you pick by name are kept.')),
     h('details', {}, h('summary', { style: { cursor: 'pointer', fontWeight: 600, fontSize: '14px' } }, 'Leave some people out'),
       h('div', { class: 'grid cols-2', style: { marginTop: '10px' } }, group('Not on these lists', 'exclude_lists', lists.map((l) => ({ id: l.id, name: l.name }))), group('Not in these segments', 'exclude_segments', segments)),
       h('small', {}, 'People you pick by name are never left out.')));
@@ -167,7 +174,7 @@ export async function campaignPage(id) {
         mode = key;
         if (key === 'only') {
           // Everything but the picked people is cleared, and the boxes on the other side are unticked to match.
-          Object.assign(aud, { all: false, lists: [], segments: [], exclude_lists: [], exclude_segments: [], joined_days: 0 });
+          Object.assign(aud, { all: false, lists: [], segments: [], exclude_lists: [], exclude_segments: [], joined_days: 0, skip_unengaged: false });
           groupsBox.querySelectorAll('input').forEach((x) => { if (x.type === 'checkbox') x.checked = false; });
           joinedSel.value = '0';
         }
@@ -177,7 +184,7 @@ export async function campaignPage(id) {
 
   const review = act(async () => {
     await save();
-    const r = await api('GET', B('/campaigns/' + id));
+    const [r, lint] = await Promise.all([api('GET', B('/campaigns/' + id)), api('GET', B(`/campaigns/${id}/check`)).catch(() => ({ stops: [{ text: 'The pre-send check did not load. Close this and try again.' }], warns: [] }))]);
     const n = r.audience.eligible;
     let mode = 'now'; let at = '';
     const problems = [];
@@ -188,6 +195,7 @@ export async function campaignPage(id) {
       if (!String(b.postal_address || '').trim()) problems.push(['Add your postal address in ', h('a', { href: link('settings') }, 'Settings'), ' (the law requires one on marketing email).']);
     }
     if (sms && b.live && b.sms_provider === 'none') problems.push(['Connect a texting service in ', h('a', { href: link('settings') }, 'Settings'), '.']);
+    for (const x of lint.stops) problems.push(x.text);
     if (!n) problems.push(sms ? 'Pick who gets it. Nobody in this audience has agreed to texts yet.' : 'Pick who gets it. Nobody in this audience is subscribed yet.');
     const perMin = sms ? b.sms_settings.rate_per_min : b.rate_per_min;
     const mins = Math.ceil(n / Math.max(1, perMin));
@@ -209,6 +217,8 @@ export async function campaignPage(id) {
           : b.live ? h('div', { class: 'note good' }, h('b', {}, `This sends a real ${what} to ${people(n)}.`), ' It cannot be unsent.', sms ? ` Texts only go out between ${b.sms_settings.start}:00 and ${b.sms_settings.end}:00 (${b.sms_settings.timezone}); outside that they wait.` : '')
             : h('div', { class: 'note warn' }, h('b', {}, 'Test mode: '), `nobody is contacted. ${count(n, what)} will be written to the Outbox so you can read ${n === 1 ? 'it' : 'them'}.`),
         problems.length ? h('div', { class: 'note bad', role: 'alert' }, h('b', {}, 'Before this can be approved:'), h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, problems.map((p) => h('li', {}, p)))) : null,
+        lint.warns.length ? h('div', { class: 'note warn' }, h('b', {}, 'Worth a look before sending:'), h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, lint.warns.map((w) => h('li', {}, w.text))),
+          h('small', { style: { display: 'block', marginTop: '6px' } }, 'These do not stop you from sending.')) : null,
         n ? h('small', {}, `At ${num(perMin)} a minute this takes ${took} to finish. The pace is set in Settings.`) : null,
         h('div', { class: 'stack', style: { gap: '8px' } },
           h('label', { class: 'check' }, h('input', { type: 'radio', name: 'w', checked: true, onchange: () => { mode = 'now'; label(); } }), 'Start right away'),

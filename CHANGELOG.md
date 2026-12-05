@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.2 (2026-12-05)
+
+**Check before sending**
+- The campaign review screen now checks the email before it can be approved. Merge tags from another service, such as Mailchimp's `*|FNAME|*` or `{{ subscriber.first_name }}`, block approval and name the tag to use instead; they would otherwise print blank or as code.
+- Warnings that do not block: missing SPF or DMARC records, links that go nowhere, links or pictures pointing at your own computer, http:// links, emails near Gmail's 102 KB cut-off, mostly-picture emails, pictures with no description, all-caps or "!!" subjects, phrases spam filters watch for, no preview text, merge tags nobody has a value for, and event details used outside an automation.
+- Audience warnings: mistyped addresses (gmial.com and the like), shared inboxes (info@, support@), and people who never open.
+- New option on campaigns: "Leave out people who never open". It skips people who joined over 30 days ago and opened or clicked none of their last 5 or more emails in 120 days. People picked by name are kept. Only campaign and automation emails sent while open or click tracking was on count; with both off, nobody is judged.
+- `GET /api/admin/b/:bid/campaigns/:id/check` returns `{ stops, warns }`.
+
 ## 0.7.1 (2026-12-04)
 
 **Browser extension (first version, load it unpacked from `extension/`)**

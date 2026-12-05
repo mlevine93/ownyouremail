@@ -204,6 +204,9 @@ export const MIGRATIONS = [
     AND NOT EXISTS (SELECT 1 FROM messages m JOIN suppressions s ON s.brand_id = m.brand_id AND s.email = m.to_email
       WHERE m.id = message_events.message_id AND s.reason = 'bounce' AND ABS(s.ts - message_events.ts) < 600000);
   `,
+  `
+  ALTER TABLE brands ADD COLUMN tracking_since INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDb(file = ':memory:') {
