@@ -7,7 +7,8 @@ import { upsertProfile, addToList, trackEvent, unsubscribe, smsUnsubscribe } fro
 import { tickFlows, cleanSteps } from '../server/flows.js';
 import { tickCampaigns, audienceProfiles } from '../server/campaigns.js';
 import { tickSender, sendTestSms } from '../server/sender.js';
-import { normPhone, smsSegments, renderSms, quietUntil, twilioSignatureOk, isStop, isStart } from '../server/sms.js';
+import { normPhone, smsSegments, renderSms, quietUntil, recipientZones, twilioSignatureOk, isStop, isStart } from '../server/sms.js';
+import { AREA_CODE_ZONES } from '../server/area-codes.js';
 import { importPeople } from '../server/csv.js';
 
 const HOUR = 3600e3;
@@ -72,6 +73,65 @@ test('quiet hours follow the brand time zone', () => {
   assert.equal(quietUntil(brand, Date.UTC(2026, 0, 2, 3)), Date.UTC(2026, 0, 2, 14)); // 22:00 waits for 09:00
   assert.equal(quietUntil(brand, Date.UTC(2026, 0, 1, 13, 30)), Date.UTC(2026, 0, 1, 14)); // 08:30 waits half an hour
   assert.equal(quietUntil({ sms_settings: JSON.stringify({ timezone: 'America/Los_Angeles' }) }, Date.UTC(2026, 0, 1, 15)), Date.UTC(2026, 0, 1, 17));
+});
+
+test('quiet hours follow the recipient area code', () => {
+  const ny = { sms_settings: '{}' };
+  const la = { sms_settings: JSON.stringify({ timezone: 'America/Los_Angeles' }) };
+  // A New York brand texting a San Francisco number at 10:00 New York (07:00 there) waits for 09:00 there.
+  assert.equal(quietUntil(ny, Date.UTC(2026, 0, 1, 15), '+14155550123'), Date.UTC(2026, 0, 1, 17));
+  // A Los Angeles brand texting a New York number at 06:00 Los Angeles (09:00 there) sends now.
+  assert.equal(quietUntil(la, Date.UTC(2026, 0, 1, 14), '+12125550123'), 0);
+  // 850 covers Eastern and Central Florida: 09:00 Eastern is 08:00 Central, so it waits an hour.
+  assert.equal(quietUntil(ny, Date.UTC(2026, 0, 1, 14), '+18505550123'), Date.UTC(2026, 0, 1, 15));
+  // 20:30 Eastern: closed in New York, so the next time both are open is 09:00 Central.
+  assert.equal(quietUntil(ny, Date.UTC(2026, 0, 2, 1, 30), '+18505550123'), Date.UTC(2026, 0, 2, 15));
+  // Arizona skips daylight saving: in July, 15:30 UTC is 08:30 in Phoenix though Denver is at 09:30.
+  assert.equal(quietUntil(ny, Date.UTC(2026, 6, 1, 15, 30), '+16025550123'), Date.UTC(2026, 6, 1, 16));
+  // 928 also covers the Navajo Nation, which keeps daylight saving: daytime in both from 16:00 UTC too.
+  assert.equal(quietUntil(ny, Date.UTC(2026, 6, 1, 15, 30), '+19285550123'), Date.UTC(2026, 6, 1, 16));
+  assert.equal(quietUntil(ny, Date.UTC(2026, 6, 2, 2, 30), '+19285550123'), Date.UTC(2026, 6, 2, 16)); // 19:30 Phoenix, 20:30 Navajo
+  // Hawaii: 08:00 waits an hour.
+  assert.equal(quietUntil(ny, Date.UTC(2026, 0, 1, 18), '+18085550123'), Date.UTC(2026, 0, 1, 19));
+  // Toll-free style, other countries and junk fall back to the brand's time zone.
+  for (const p of ['+18005550100', '+447700900123', '', '5551234']) assert.equal(quietUntil(ny, Date.UTC(2026, 0, 1, 15), p), 0);
+  // Hours too short to be open in every zone at once: it waits for the start hour in the westernmost zone,
+  // never the brand's clock. 09:30 Eastern is 08:30 Central, so an 850 number waits for 09:00 Central.
+  const narrow = { sms_settings: JSON.stringify({ start: 9, end: 10 }) };
+  assert.equal(quietUntil(narrow, Date.UTC(2026, 0, 1, 14, 30), '+18505550123'), Date.UTC(2026, 0, 1, 15));
+  assert.equal(quietUntil(narrow, Date.UTC(2026, 0, 1, 15, 30), '+18505550123'), 0);
+  assert.equal(quietUntil(narrow, Date.UTC(2026, 0, 1, 14, 30), '+18675550100'), Date.UTC(2026, 0, 1, 16)); // Yukon is UTC-7
+  // Overlays share their parent's zones: 930 sits on top of 812 (Eastern and Central Indiana).
+  assert.equal(quietUntil(ny, Date.UTC(2026, 0, 1, 14), '+19305550123'), Date.UTC(2026, 0, 1, 15));
+});
+
+test('quiet hours open on the hour on the days clocks change', () => {
+  const ny = { sms_settings: '{}' };
+  const narrow = { sms_settings: JSON.stringify({ start: 9, end: 10 }) };
+  // Clocks go forward at 02:00 on March 8, 2026: midnight waits for 09:00 daylight time (13:00 UTC), not 10:00.
+  assert.equal(quietUntil(ny, Date.UTC(2026, 2, 8, 5), '+12125550123'), Date.UTC(2026, 2, 8, 13));
+  assert.equal(quietUntil(narrow, Date.UTC(2026, 2, 8, 5), '+12125550123'), Date.UTC(2026, 2, 8, 13));
+  assert.equal(quietUntil(narrow, Date.UTC(2026, 2, 8, 5)), Date.UTC(2026, 2, 8, 13)); // brand clock too
+  // Clocks go back at 02:00 on November 1, 2026: midnight waits for 09:00 standard time (14:00 UTC), not 08:00.
+  assert.equal(quietUntil(ny, Date.UTC(2026, 10, 1, 4), '+12125550123'), Date.UTC(2026, 10, 1, 14));
+  // A start hour that does not exist that day (02:00 on March 8) opens at the first real minute, 03:00 daylight time.
+  const night = { sms_settings: JSON.stringify({ start: 2, end: 4 }) };
+  assert.equal(quietUntil(night, Date.UTC(2026, 2, 8, 6), '+12125550123'), Date.UTC(2026, 2, 8, 7));
+  // Seconds are not carried into the opening time.
+  assert.equal(quietUntil(ny, Date.UTC(2026, 0, 1, 12, 34, 56, 789), '+12125550123'), Date.UTC(2026, 0, 1, 14));
+});
+
+test('area code map: every zone is real and the list is complete', () => {
+  assert.ok(AREA_CODE_ZONES.size > 400);
+  for (const zones of AREA_CODE_ZONES.values()) for (const z of zones) assert.doesNotThrow(() => new Intl.DateTimeFormat('en-US', { timeZone: z }), z);
+  assert.deepEqual(recipientZones('+12125550123'), ['America/New_York']);
+  // Lloydminster keeps Alberta time and Creighton Manitoba's; the overlay 639 shares them.
+  assert.deepEqual(recipientZones('+13065550123'), ['America/Regina', 'America/Edmonton', 'America/Winnipeg']);
+  assert.deepEqual(recipientZones('+16395550123'), ['America/Regina', 'America/Edmonton', 'America/Winnipeg']);
+  assert.ok(recipientZones('+15815550123').includes('America/Halifax')); // Magdalen Islands
+  assert.deepEqual(recipientZones('+17875550123'), ['America/Puerto_Rico']);
+  assert.deepEqual(recipientZones('+16715550123'), ['Pacific/Guam']);
+  assert.equal(recipientZones('+18885550123'), null);
 });
 
 test('text campaign: only people who agreed to texts, one each, email consent does not count', async () => {

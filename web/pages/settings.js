@@ -188,7 +188,7 @@ export async function settingsPage(args = []) {
         field('Earliest', select(hours(6, 12), sv.sms_settings.start, (x) => { sv.sms_settings.start = Number(x); })),
         field('Latest', select(hours(13, 22), sv.sms_settings.end, (x) => { sv.sms_settings.end = Number(x); })),
         field('Time zone', select(ZONES.includes(sv.sms_settings.timezone) ? ZONES.map((z) => [z, z.split('/')[1].replace('_', ' ')]) : [[sv.sms_settings.timezone, sv.sms_settings.timezone], ...ZONES.map((z) => [z, z.split('/')[1].replace('_', ' ')])], sv.sms_settings.timezone, (x) => { sv.sms_settings.timezone = x; }))),
-      h('small', {}, 'Marketing texts only go out between these hours. One that comes due at night waits for morning. Order and account texts are not held. If your customers are spread across time zones, pick hours that are daytime for all of them.'),
+      h('small', {}, 'Marketing texts only go out between these hours, in each person\'s own time zone, read from the area code of their number. A text that comes due at night there waits for their morning. Where an area code covers two time zones, it waits until it is daytime in both. Numbers whose area code does not say (other countries, 800-style numbers) use the time zone picked here. Order and account texts are not held.'),
       h('div', { class: 'grid cols-2' },
         field('Fastest pace (texts per minute)', input(sv.sms_settings.rate_per_min, (x) => { sv.sms_settings.rate_per_min = Number(x) || 30; }, { type: 'number', min: 1, max: 600 })),
         field('Country code for numbers typed without one', input(sv.sms_settings.country, (x) => { sv.sms_settings.country = x; }, { inputmode: 'numeric' }), '1 is the US and Canada.')),

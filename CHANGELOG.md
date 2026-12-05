@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.3 (2026-12-05)
+
+**Texting quiet hours in each person's time zone**
+- Marketing texts now wait for daytime where the recipient is, read from their area code, instead of the brand's time zone. A New York brand's 10 am campaign reaches a 415 number at 9 am California time.
+- Area codes that cover two time zones (850, 541, 915 and others) wait until it is daytime in both. Arizona, Saskatchewan and the Caribbean are read without daylight saving; 928 also covers the Navajo Nation, which keeps it.
+- Numbers whose area code does not say (other countries, 800-style numbers) still use the brand's time zone.
+- Overlay codes share their parent's zones (930 with 812, 986 with 208). Lloydminster (306), Phenix City (334), Kenton (580) and Quebec's Lower North Shore (418) are covered for the neighbour's clock they keep.
+- If the hours are too short to be open in every zone of an area code at once, the text waits for the start hour in the westernmost one, so nobody gets it early.
+- Fixed: on the day clocks go forward, a held text opened an hour late (and with a one-hour window, skipped the day).
+- The list of 454 area codes is generated from the North American Numbering Plan Administrator's database (file date 12/05/2026) by `tools/area-codes-from-nanpa.py`.
+
 ## 0.7.2 (2026-12-05)
 
 **Check before sending**

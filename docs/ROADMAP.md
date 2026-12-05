@@ -37,7 +37,7 @@ Built in phases so each one can be checked before the next starts. Status words:
 |---|---|---|
 | Text campaigns and automation steps (Twilio) | Built. Never run against real Twilio | `test/sms.test.js` uses a stand-in service |
 | Separate consent per phone number, STOP / START, carrier-refused numbers | Done | `test/sms.test.js` |
-| Daytime-only marketing texts in the brand's time zone | Done | `test/sms.test.js` |
+| Daytime-only marketing texts in each recipient's time zone (from the area code) | Done | `test/sms.test.js` |
 | Confirmed sign-up (double opt-in) for forms, per-form hourly cap | Done | `test/hardening.test.js` |
 | Image upload | Done | `test/hardening.test.js` |
 | Rate limits that cannot be dodged with a forged address or a trailing slash; per-account sign-in lock | Done | `test/hardening.test.js` |

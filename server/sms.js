@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import { parse } from './db.js';
 import { renderTags } from './render.js';
+import { AREA_CODE_ZONES } from './area-codes.js';
 
 // Numbers are kept in international form (+15551234567). A bare 10-digit number is read as the brand's home country.
 export function normPhone(value, country = '1') {
@@ -76,16 +77,76 @@ export function smsSettings(brand) {
   };
 }
 
-// 0 when a marketing text may go out now; otherwise the time the next sending window opens (in the brand's time zone).
-export function quietUntil(brand, now) {
+// The time zone(s) a number's area code covers, or null when the area code does not tell us (another country,
+// a non-geographic code like 800, or a malformed number). Split area codes give every zone they cover.
+export function recipientZones(phone) {
+  const p = String(phone || '');
+  if (!/^\+1\d{10}$/.test(p)) return null;
+  return AREA_CODE_ZONES.get(p.slice(2, 5)) || null;
+}
+
+const zoneClock = new Map();
+function clockFor(zone) {
+  if (!zoneClock.has(zone)) zoneClock.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: 'numeric', hourCycle: 'h23', timeZoneName: 'longOffset' }));
+  return zoneClock.get(zone);
+}
+// Local wall-clock minutes since midnight, and the zone's offset from UTC in minutes, at time t.
+function localClock(zone, t) {
+  const parts = clockFor(zone).formatToParts(new Date(t));
+  const get = (type) => parts.find((p) => p.type === type)?.value || '';
+  const m = /GMT([+-])(\d{2}):(\d{2})/.exec(get('timeZoneName'));
+  return {
+    minutes: (Number(get('hour')) % 24) * 60 + Number(get('minute')),
+    offset: m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0,
+  };
+}
+
+// The first moment at or after t when the start..end window is open in one time zone.
+function nextOpen(zone, t, start, end) {
+  const cur = localClock(zone, t).minutes;
+  if (cur >= start * 60 && cur < end * 60) return t;
+  const isOpen = (x) => { const m = localClock(zone, x).minutes; return m >= start * 60 && m < end * 60; };
+  const at = t - (t % 60e3) + (cur < start * 60 ? start * 60 - cur : 24 * 60 - cur + start * 60) * 60e3;
+  // On the days clocks change, wall-clock minutes are not elapsed minutes: land on the opening hour exactly,
+  // unless that hour does not exist that day (then the first real minute after it).
+  const drift = localClock(zone, at).minutes - start * 60;
+  if (drift && Math.abs(drift) <= 180) {
+    const fixed = at - drift * 60e3;
+    if (fixed > t && isOpen(fixed)) return fixed;
+  }
+  return at;
+}
+
+// The first moment the window is open in every zone at once, or null if the zones never overlap within two days.
+function commonOpening(zones, now, start, end) {
+  let t = now;
+  for (let i = 0; i < 12 && t - now <= 48 * 3600e3; i++) {
+    const next = Math.max(...zones.map((z) => nextOpen(z, t, start, end)));
+    if (next === t) return t;
+    t = next;
+  }
+  return null;
+}
+
+// 0 when a marketing text may go out now; otherwise the time the next sending window opens.
+// The window is read in the recipient's own time zone, taken from their area code. When the area code covers
+// more than one zone, the text waits until it is daytime in all of them. If the hours are too short to be open in
+// all of them at once, it goes when the window opens in the westernmost zone, so nobody gets it before the start
+// hour. Numbers whose area code says nothing (other countries, 800-style numbers) use the brand's time zone.
+export function quietUntil(brand, now, phone = '') {
   const s = smsSettings(brand);
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: s.timezone, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(now));
-  const hh = Number(parts.find((p) => p.type === 'hour').value) % 24;
-  const mm = Number(parts.find((p) => p.type === 'minute').value);
-  const cur = hh * 60 + mm;
-  if (cur >= s.start * 60 && cur < s.end * 60) return 0;
-  const wait = cur < s.start * 60 ? s.start * 60 - cur : 24 * 60 - cur + s.start * 60;
-  return now + wait * 60e3;
+  const zones = recipientZones(phone);
+  let at;
+  if (zones) {
+    at = commonOpening(zones, now, s.start, s.end);
+    if (at === null) {
+      const west = zones.reduce((a, z) => (localClock(z, now).offset < localClock(a, now).offset ? z : a));
+      at = nextOpen(west, now, s.start, s.end);
+    }
+  } else {
+    at = nextOpen(s.timezone, now, s.start, s.end);
+  }
+  return at === now ? 0 : at;
 }
 
 // ---- Twilio (plain HTTPS, no package) ----

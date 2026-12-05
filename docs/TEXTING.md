@@ -10,7 +10,7 @@ Texting has stricter rules than email, and breaking them is expensive. This is a
 
 - **Written consent first.** In the US, the TCPA requires a person's written agreement before you send them marketing texts. Having their number, or their email consent, is not enough.
 - **Say who you are and how to stop.** The app adds your brand name and "Reply STOP to opt out" to marketing texts that do not already say them.
-- **Daytime only.** Marketing texts go out only inside the hours you set (9 am to 8 pm by default, in the brand's time zone). One that comes due at night waits for morning.
+- **Daytime only, in their time zone.** Marketing texts go out only inside the hours you set (9 am to 8 pm by default), in each person's own time zone. The app reads it from the area code: a 415 number waits for 9 am in California even if your brand is in New York. Where an area code covers two time zones (850 in Florida, 541 in Oregon), the text waits until it is daytime in both. Numbers whose area code does not say (other countries, 800-style numbers) use the brand's time zone. The area code list comes from the North American Numbering Plan Administrator's database (see `server/area-codes.js` for the file date).
 - **Register your number.** US carriers block business texts from unregistered numbers. In Twilio this is called A2P 10DLC registration (or toll-free verification). Twilio charges for it and approval takes days to weeks.
 
 ## Set it up
@@ -66,5 +66,6 @@ Twilio bills per part. A text of up to 160 plain characters is one part; longer 
 - Every person needs an email address. A contact with only a phone number cannot be added yet.
 - Links in texts are not shortened or tracked.
 - No pictures (MMS).
-- Quiet hours use the brand's time zone, not each person's.
+- Quiet hours follow the area code, not where the person lives now. Someone who kept a New York number after moving to Los Angeles is texted on New York hours (never earlier than 6 am their time with the default hours).
+- The area code list is a snapshot. Regenerate it with `python tools/area-codes-from-nanpa.py npa_report.csv server/area-codes.js` when NANPA opens new codes; a new code falls back to the brand's time zone until then.
 - Twilio is the only texting service.

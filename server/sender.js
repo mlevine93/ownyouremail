@@ -151,8 +151,9 @@ function prepareSms(app, msg, brand) {
   if (!text) return { action: 'fail', reason: 'the text message is empty' };
   const live = !!brand.live && ready && (!src.campaign || !!src.campaign.approved_live);
   if (src.campaign?.approved_live && !live) return { action: 'hold' };
-  // Marketing texts only go out during the brand's daytime window. One that comes due at night waits for morning.
-  if (live && src.marketing) { const until = quietUntil(brand, app.now()); if (until) return { action: 'hold', until }; }
+  // Marketing texts only go out during the daytime window, in the recipient's own time zone (from the area code).
+  // One that comes due at night there waits for their morning.
+  if (live && src.marketing) { const until = quietUntil(brand, app.now(), profile.phone); if (until) return { action: 'hold', until }; }
   return { action: live ? 'send' : 'dry', sms: true, brand, profile, to: profile.phone, text, subject: preview(text) };
 }
 
