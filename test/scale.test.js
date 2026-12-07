@@ -64,3 +64,25 @@ test('0.7.5: a big import is saved in batches and gives the same result as one p
     assert.ok(yielded > 0, 'other work got a turn between batches');
   } finally { app.db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); }
 });
+test('0.7.5: old opens, clicks and receipts are trimmed; bounces, unsubscribes and each email\'s own marks stay', async () => {
+  const { pruneBodies } = await import('../server/sender.js');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oye-trim-'));
+  const now = Date.UTC(2030, 0, 1);
+  const cfg = { port: 0, host: '127.0.0.1', publicUrl: 'https://mail.example.test', secret: 'test-secret', isLocal: false, setupToken: 'x', tickMs: 1e9, dbFile: path.join(dataDir, 'mailroom.db'), trustProxy: false, dataDir };
+  const { app } = createApp(cfg, { db: openDb(cfg.dbFile), now: () => now, log: () => {} });
+  try {
+    const { db } = app;
+    const b = db.insert(`INSERT INTO brands(slug, name, from_name, from_email, postal_address, provider, live, public_key, rate_per_min, created_at) VALUES('a','A','A','a@a.test','1 Main St','none',0,'pk',600,0)`);
+    const p = db.insert(`INSERT INTO profiles(brand_id, email, status, token, created_at, updated_at) VALUES(?,?,?,?,?,?)`, b, 'p@x.test', 'subscribed', 't1', 0, 0);
+    const old = now - 400 * 86400e3; const recent = now - 10 * 86400e3;
+    const m = db.insert(`INSERT INTO messages(brand_id, profile_id, kind, channel, to_email, status, token, created_at, send_after, opened_at, clicked_at) VALUES(?,?,'campaign','email','p@x.test','sent','tok',?,?,?,?)`, b, p, old, old, old, old);
+    for (const [type, ts] of [['open', old], ['click', old], ['delivered', old], ['bounce', old], ['unsubscribe', old], ['open', recent]]) db.run('INSERT INTO message_events(message_id, brand_id, type, ts) VALUES(?,?,?,?)', m, b, type, ts);
+    db.run(`INSERT INTO invites(token_hash, kind, created_at, expires_at, used_at) VALUES('h1','join',?,?,?)`, old, old + 7 * 86400e3, old + 86400e3);
+    db.run(`INSERT INTO invites(token_hash, kind, created_at, expires_at) VALUES('h2','join',?,?)`, now, now + 7 * 86400e3);
+    pruneBodies(app, 365);
+    assert.deepEqual(db.all('SELECT type FROM message_events ORDER BY id').map((r) => r.type), ['bounce', 'unsubscribe', 'open']);
+    assert.deepEqual(db.all('SELECT token_hash FROM invites').map((r) => r.token_hash), ['h2']);
+    const msg = db.get('SELECT opened_at, clicked_at FROM messages WHERE id = ?', m);
+    assert.equal(msg.opened_at, old); assert.equal(msg.clicked_at, old);
+  } finally { app.db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); }
+});

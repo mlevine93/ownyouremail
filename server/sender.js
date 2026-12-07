@@ -423,6 +423,13 @@ export function pruneBodies(app, days = Number(process.env.MESSAGE_KEEP_DAYS ?? 
   if (!(days > 0) || app.now() - lastPrune < 3600e3) return 0;
   lastPrune = app.now();
   const cutoff = app.now() - days * 86400e3;
+  // Opens, clicks and delivery receipts older than that go too, a batch at a time. Each email keeps its own
+  // opened/clicked marks, so reports and "skip people who never open" are unchanged. Bounces, spam reports
+  // and unsubscribes are kept for good: they are few, and they decide who may be mailed.
+  app.db.run(`DELETE FROM message_events WHERE id IN (SELECT id FROM message_events WHERE ts < ? AND type IN ('open', 'click', 'delivered') LIMIT 5000)`, cutoff);
+  // Sign-up and reset links that were used or ran out over 30 days ago.
+  const month = app.now() - 30 * 86400e3;
+  app.db.run('DELETE FROM invites WHERE (used_at IS NOT NULL AND used_at < ?) OR expires_at < ?', month, month);
   return Number(app.db.run(`UPDATE messages SET html = '', text = CASE WHEN channel = 'sms' THEN text ELSE '' END
      WHERE id IN (SELECT id FROM messages WHERE created_at < ? AND html != '' ORDER BY created_at LIMIT 2000)`, cutoff).changes);
 }

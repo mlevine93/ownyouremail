@@ -207,6 +207,9 @@ export const MIGRATIONS = [
   `
   ALTER TABLE brands ADD COLUMN tracking_since INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  CREATE INDEX message_events_ts ON message_events(ts);
+  `,
 ];
 
 export function openDb(file = ':memory:') {
