@@ -101,9 +101,11 @@ export function accountRoutes(r, app, { startSession, password }) {
     return { kind: i.kind, name: u?.name || i.name, email: u?.email || '' };
   }, { public: true, limit: [30, 15 * 60e3] });
 
-  r.post('/api/invite/:token', ({ params, body, res }) => db.tx(() => {
-    const i = live(params.token) || gone();
-    const pass = hashPassword(password(body.password));
+  r.post('/api/invite/:token', async ({ params, body, res }) => {
+    live(params.token) || gone();
+    const pass = await hashPassword(password(body.password));
+    // The link is looked up again inside the transaction, since it may have been used while the password was hashing.
+    return db.tx(() => { const i = live(params.token) || gone();
     let userId;
     if (i.kind === 'reset') {
       userId = i.user_id;
@@ -122,5 +124,6 @@ export function accountRoutes(r, app, { startSession, password }) {
     if (!Number(db.run('UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL', app.now(), i.id).changes)) gone();
     audit(i.kind === 'reset' ? 'login.password_reset' : 'login.joined', String(userId));
     return { ok: true, csrf: startSession(res, userId) };
-  }), { public: true, limit: [20, 15 * 60e3] });
+    });
+  }, { public: true, limit: [20, 15 * 60e3] });
 }

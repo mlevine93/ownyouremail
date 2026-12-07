@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
-import { makeSecrets, rand, sha, hashPassword, verifyPassword } from './crypto.js';
+import { makeSecrets, rand, sha, hashPassword, verifyPassword, needsRehash, dummyHash } from './crypto.js';
 import { createRouter, parseBody, cookies, clientIp, createLimiter, serveStatic, sendJson, sendHtml, HttpError, fail } from './http.js';
 import { adminRoutes } from './routes-admin.js';
 import { publicRoutes } from './routes-public.js';
@@ -134,7 +134,7 @@ export function createApp(cfg, overrides = {}) {
     const setupNeeded = !db.get('SELECT 1 AS x FROM users LIMIT 1');
     return { setup_needed: setupNeeded, setup_mode: setupNeeded ? setupMode() : '', signed_in: !!s, csrf: s?.csrf || '', email: s?.email || '', name: s?.name || '', role: s?.role || '', user_id: s?.user_id || 0 };
   }, { public: true });
-  router.post('/api/setup', ({ req, body, res }) => {
+  router.post('/api/setup', async ({ req, body, res }) => {
     if (db.get('SELECT 1 AS x FROM users LIMIT 1')) fail(403, 'Setup is already done. Sign in instead.');
     const mode = setupMode();
     if (mode === 'blocked') fail(403, 'Set SETUP_TOKEN in the server environment, restart, and enter that code here.');
@@ -147,17 +147,25 @@ export function createApp(cfg, overrides = {}) {
     }
     const email = normEmail(body.email);
     if (!validEmail(email)) fail(400, 'Enter your email address.');
-    const id = db.insert(`INSERT INTO users(email, pass_hash, name, role, all_brands, created_at) VALUES(?,?,?,'owner',1,?)`, email, hashPassword(password(body.password)), String(body.name || '').slice(0, 80).trim(), app.now());
+    const passHash = await hashPassword(password(body.password));
+    // Checked again after the wait: two setup requests at once must not both make an owner.
+    if (db.get('SELECT 1 AS x FROM users LIMIT 1')) fail(403, 'Setup is already done. Sign in instead.');
+    const id = db.insert(`INSERT INTO users(email, pass_hash, name, role, all_brands, created_at) VALUES(?,?,?,'owner',1,?)`, email, passHash, String(body.name || '').slice(0, 80).trim(), app.now());
     return { ok: true, csrf: startSession(res, id) };
   }, { public: true, limit: [10, 15 * 60e3] });
-  router.post('/api/login', ({ body, res }) => {
+  router.post('/api/login', async ({ body, res }) => {
     // Wrong guesses are counted per account too, so trying from many addresses does not get more tries.
     const who = normEmail(body.email).slice(0, 254);
     if (!limiter(`login-account:${who}`, 12, 15 * 60e3, app.now())) { app.log('sign-in locked for 15 minutes after repeated failures', logId(who)); fail(429, 'Too many tries for this account. Wait 15 minutes and try again.'); }
     const u = db.get('SELECT * FROM users WHERE email = ?', who);
     // Same work and same answer whether or not the account exists.
-    const ok = verifyPassword(body.password, u?.pass_hash || 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$' + 'A'.repeat(86) + '==') && !!u;
+    const ok = (await verifyPassword(String(body.password ?? ''), u?.pass_hash || await dummyHash())) && !!u;
     if (!ok) { app.log('failed sign-in', logId(who)); fail(401, 'That email and password do not match.'); }
+    // Older, cheaper hashes are upgraded the first time the right password comes in.
+    if (needsRehash(u.pass_hash)) {
+      const fresh = await hashPassword(String(body.password));
+      db.run('UPDATE users SET pass_hash = ? WHERE id = ? AND pass_hash = ?', fresh, u.id, u.pass_hash);
+    }
     return { ok: true, csrf: startSession(res, u.id) };
   }, { public: true, limit: [10, 15 * 60e3] });
   router.post('/api/logout', ({ req, res }) => {
@@ -166,10 +174,11 @@ export function createApp(cfg, overrides = {}) {
     res.setHeader('Set-Cookie', `${COOKIE}=; Max-Age=0; ${cookieFlags}`);
     return { ok: true };
   }, { public: true });
-  router.post('/api/admin/password', ({ body, user }) => {
+  router.post('/api/admin/password', async ({ body, user }) => {
     const u = db.get('SELECT * FROM users WHERE id = ?', user.user_id);
-    if (!verifyPassword(body.current, u.pass_hash)) fail(400, 'Your current password is not right.');
-    db.run('UPDATE users SET pass_hash = ? WHERE id = ?', hashPassword(password(body.next)), u.id);
+    if (!(await verifyPassword(String(body.current ?? ''), u.pass_hash))) fail(400, 'Your current password is not right.');
+    const next = await hashPassword(password(body.next));
+    db.run('UPDATE users SET pass_hash = ? WHERE id = ?', next, u.id);
     db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', u.id, user.token_hash);
     db.run(`DELETE FROM invites WHERE kind = 'reset' AND user_id = ? AND used_at IS NULL`, u.id);
     return { ok: true };

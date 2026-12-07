@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -153,7 +153,7 @@ test('backup pages are for the owner only; health shows when the last backup was
     const { client, base } = await t.http();
     const owner = client();
     assert.equal((await owner.call('POST', '/api/setup', { email: 'owner@example.com', password: 'a long password', setup_token: 'setup-code' })).status, 200);
-    t.app.db.run(`INSERT INTO users(email, pass_hash, name, role, all_brands, created_at) VALUES('helper@example.com', ?, 'Helper', 'member', 1, ?)`, hashPassword('another long password'), t.now());
+    t.app.db.run(`INSERT INTO users(email, pass_hash, name, role, all_brands, created_at) VALUES('helper@example.com', ?, 'Helper', 'member', 1, ?)`, await hashPassword('another long password'), t.now());
     const helper = client();
     assert.equal((await helper.call('POST', '/api/login', { email: 'helper@example.com', password: 'another long password' })).status, 200);
 
@@ -232,7 +232,7 @@ test('the backup link: given once, kept only as a hash, works without signing in
     const { client, base } = await t.http();
     const owner = client();
     await owner.call('POST', '/api/setup', { email: 'owner@example.com', password: 'a long password', setup_token: 'setup-code' });
-    t.app.db.run(`INSERT INTO users(email, pass_hash, name, role, all_brands, created_at) VALUES('helper@example.com', ?, 'Helper', 'member', 1, ?)`, hashPassword('another long password'), t.now());
+    t.app.db.run(`INSERT INTO users(email, pass_hash, name, role, all_brands, created_at) VALUES('helper@example.com', ?, 'Helper', 'member', 1, ?)`, await hashPassword('another long password'), t.now());
     const helper = client();
     await helper.call('POST', '/api/login', { email: 'helper@example.com', password: 'another long password' });
     const stranger = client();
