@@ -11,11 +11,11 @@
 - Passwords are stored at a stronger setting and checked without pausing the app. Older passwords upgrade by themselves at your next sign-in.
 
 **Restarts**
-- An email cut off mid-send by a restart now goes again when it was going through Resend (your own account or included sending). Resend drops the repeat, so nobody gets two. Texts and your own mail server still mark it failed, so nobody gets two there either.
+- An email cut off mid-send by a restart now goes again when it was going through Resend (your own account or included sending). Resend drops the repeat, so nobody gets two. It only goes again through the same service and saved key, and only within 23 hours of when it first came due; otherwise it is marked failed. Texts and your own mail server still mark it failed, so nobody gets two there either.
 
 **Big lists**
 - Segments with list or activity conditions are worked out in a few lookups for the whole brand, not one per person. On 20,000 people this takes well under 3 seconds.
-- CSV imports save 2,000 rows at a time, so sending and the pages keep working during a big import. If one stops partway, importing the same file again finishes it.
+- CSV imports save 2,000 rows at a time, so sending and the pages keep working during a big import. If one stops partway, importing the same file again finishes it. A file where a repeated address opts out further down is still saved in one go, so nobody is mailed before the opt-out is read.
 - Daily and "run one now" backups copy the database on a separate thread.
 
 **Tidier storage**
