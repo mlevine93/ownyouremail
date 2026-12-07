@@ -114,12 +114,42 @@ export function richEditor(html, opts = {}) {
     area.querySelectorAll('font[size="7"]').forEach((f) => { const s = h('span', { style: { fontSize: pendingSize + 'pt' } }); s.append(...f.childNodes); f.replaceWith(s); });
     area.querySelectorAll('span').forEach((s) => { if (s.style.fontSize === 'xxx-large' || s.style.fontSize === '-webkit-xxx-large') s.style.fontSize = pendingSize + 'pt'; });
   };
-  const sync = () => { fixSizes(); keep(); opts.onChange?.(plainHtml(area)); };
+  // The editor keeps its own undo history of the saved HTML. The browser's own undo can't follow chips
+  // (they are put in and taken out outside its edit commands), so Ctrl+Z, Ctrl+Y and the toolbar use this one.
+  // Typing within a second is one step; every button, paste and inserted detail is its own step.
+  const hist = { list: [plainHtml(area)], at: 0, last: 0, typing: false };
+  const record = (typing) => {
+    const html = plainHtml(area);
+    if (hist.list[hist.at] === html) return;
+    const now = Date.now();
+    if (typing && hist.typing && now - hist.last < 1000) hist.list[hist.at] = html;
+    else { hist.list = hist.list.slice(0, hist.at + 1); hist.list.push(html); if (hist.list.length > 200) hist.list.shift(); hist.at = hist.list.length - 1; }
+    hist.last = now; hist.typing = typing;
+  };
+  const go = (step) => {
+    if (sourceMode) return;
+    const j = hist.at + step;
+    if (j < 0 || j >= hist.list.length) return;
+    hist.at = j; hist.typing = false;
+    area.innerHTML = cleanRichHtml(hist.list[j]);
+    chipify(area);
+    area.focus();
+    const r = document.createRange(); r.selectNodeContents(area); r.collapse(false);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    keep(); opts.onChange?.(plainHtml(area));
+  };
+  const sync = (typing = false) => { fixSizes(); keep(); record(typing); opts.onChange?.(plainHtml(area)); };
   const cmd = (name, value = null) => {
     if (sourceMode) return;
     restore();
+    // Chips go back to plain tags for the command, so bold, colors and links wrap the detail with the words
+    // around it, then turn back into chips inside that formatting. One text node replaces each chip, so the
+    // selection, held as offsets in their parents, stays where it was.
+    area.querySelectorAll('.tag-chip').forEach((c) => c.replaceWith(document.createTextNode(c.dataset.tag || c.textContent)));
     document.execCommand('styleWithCSS', false, name !== 'bold' && name !== 'italic' && name !== 'underline' && name !== 'strikeThrough');
     document.execCommand(name, false, value);
+    const s = getSelection();
+    chipify(area, s.rangeCount && area.contains(s.anchorNode) ? s.getRangeAt(0) : null);
     sync();
   };
   const insertHtml = (piece) => { restore(); document.execCommand('insertHTML', false, piece); sync(); };
@@ -136,7 +166,16 @@ export function richEditor(html, opts = {}) {
     sync();
   };
 
-  area.addEventListener('input', sync);
+  area.addEventListener('input', () => sync(true));
+  area.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z') { e.preventDefault(); go(e.shiftKey ? 1 : -1); } else if (k === 'y') { e.preventDefault(); go(1); }
+  });
+  // Undo and Redo from the browser's Edit menu or a phone's shake gesture.
+  area.addEventListener('beforeinput', (e) => {
+    if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); go(e.inputType === 'historyUndo' ? -1 : 1); }
+  });
   area.addEventListener('keyup', keep);
   area.addEventListener('mouseup', keep);
   area.addEventListener('focus', () => { try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch { /* older browsers */ } });
@@ -207,7 +246,7 @@ export function richEditor(html, opts = {}) {
   const srcBtn = btn('</>', 'Edit this text as HTML', () => {
     sourceMode = !sourceMode;
     if (sourceMode) { source.value = plainHtml(area); source.style.minHeight = Math.max(120, area.offsetHeight) + 'px'; }
-    else { area.innerHTML = cleanRichHtml(source.value); chipify(area); opts.onChange?.(plainHtml(area)); }
+    else { area.innerHTML = cleanRichHtml(source.value); chipify(area); record(false); opts.onChange?.(plainHtml(area)); }
     area.hidden = sourceMode; source.hidden = !sourceMode;
     srcBtn.setAttribute('aria-pressed', String(sourceMode));
     toolbar.querySelectorAll('button, select, input').forEach((x) => { if (x !== srcBtn) x.disabled = sourceMode; });
@@ -225,7 +264,7 @@ export function richEditor(html, opts = {}) {
     btn(alignIcon('right'), 'Align right', () => cmd('justifyRight')), btn(alignIcon('justify'), 'Justify', () => cmd('justifyFull')), sep(),
     btn('•', 'Bulleted list', () => cmd('insertUnorderedList')), btn('1.', 'Numbered list', () => cmd('insertOrderedList')),
     btn('⇤', 'Decrease indent', () => cmd('outdent')), btn('⇥', 'Increase indent', () => cmd('indent')), sep(),
-    btn('Tx', 'Clear formatting', () => { cmd('removeFormat'); cmd('unlink'); }), btn('↶', 'Undo (Ctrl+Z)', () => cmd('undo')), btn('↷', 'Redo (Ctrl+Y)', () => cmd('redo')),
+    btn('Tx', 'Clear formatting', () => { cmd('removeFormat'); cmd('unlink'); }), btn('↶', 'Undo (Ctrl+Z)', () => go(-1)), btn('↷', 'Redo (Ctrl+Y)', () => go(1)),
     sigBtn ? [sep(), sigBtn] : null, h('span', { class: 'grow' }), srcBtn);
   const el = h('div', { class: 'rte' }, toolbar, area, source);
   return { el, area, source, getHtml: () => (sourceMode ? cleanRichHtml(source.value) : plainHtml(area)) };
