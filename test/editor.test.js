@@ -645,3 +645,27 @@ test('round 7: plain-text headings capitalise only what was typed', () => {
   const text = buildEmail(brand, { subject: 'S', blocks: [{ type: 'heading', text: 'Your code & more: **{{ props.code }}** {{ props.none|default:"aBc" }} {% if props.code == \'Spring25\' %}yes{% endif %} [go](https://x.test/Go)' }] }, contextFor(brand, { email: 'a@b.co', props: { code: 'Spring25' } }, {})).text;
   assert.match(text, /^YOUR CODE & MORE: Spring25 aBc YES GO \(https:\/\/x\.test\/Go\)\n/);
 });
+
+test('0.7.5: personal detail tags show as plain words in the editor, and every tag the menus insert becomes a chip', async () => {
+  const { tagLabel, TAG_RE } = await import('../web/richtext.js');
+  assert.deepEqual(tagLabel('{{ first_name|default:"there" }}'), { label: 'First name', fallback: 'there' });
+  assert.deepEqual(tagLabel('{{ last_name }}'), { label: 'Last name', fallback: null });
+  assert.deepEqual(tagLabel('{{ brand.website }}'), { label: 'Website', fallback: null });
+  assert.deepEqual(tagLabel('{{ unsubscribe_url }}'), { label: 'Unsubscribe link', fallback: null });
+  assert.deepEqual(tagLabel("{{ props.favorite_color|default:'blue' }}"), { label: 'favorite color', fallback: 'blue' });
+  assert.deepEqual(tagLabel('{{ event.order-id }}'), { label: 'order id', fallback: null });
+  assert.equal(tagLabel('{{ something_new }}').label, 'something_new');
+  const whole = (s) => new RegExp(`^${TAG_RE.source}$`).test(s);
+  for (const t of ['{{ first_name }}', '{{first_name}}', '{{ first_name|default:"there" }}', '{{ props.a.b | default : "x" }}', '{{ name|upper }}', '{{ first_name|default:there }}']) assert.ok(whole(t), t);
+  assert.deepEqual(tagLabel('{{ first_name|default:there}}'), { label: 'First name', fallback: 'there' });
+  assert.equal(tagLabel('{{ constructor }}').label, 'constructor');
+  assert.equal(tagLabel('{{ toString }}').label, 'toString');
+  for (const t of ['{{ }}', '{{ a b }}', '{% signature %}', '{{ a|default:"}}" }}']) assert.ok(!whole(t), t);
+  assert.deepEqual([...'Hi {{ first_name|default:"there" }}, from {{ brand.name }}.'.matchAll(TAG_RE)].map((m) => m[0]), ['{{ first_name|default:"there" }}', '{{ brand.name }}']);
+  // The tags in the editor's menus and default text block, read from the source so a new menu item cannot slip past.
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../web/components.js', import.meta.url), 'utf8');
+  const menuTags = [...src.matchAll(/'(\{\{[^']*\}\})'/g)].map((m) => m[1]);
+  assert.ok(menuTags.length >= 6);
+  for (const t of menuTags) assert.ok(whole(t), t);
+});

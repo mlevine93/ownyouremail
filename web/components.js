@@ -1,6 +1,58 @@
 // Shared pieces: the email editor (with live preview), the rich text box and the rule builder used by segments, triggers and splits.
 import { h, fill, api, B, state, toast, act, modal, menu, field, input, textarea, select, seg, icon } from './ui.js';
-import { FONTS, SIZES, cleanRichHtml, markdownToRich, safeHref, MAX_BLOCKS } from './richtext.js';
+import { FONTS, SIZES, cleanRichHtml, markdownToRich, safeHref, MAX_BLOCKS, tagLabel, TAG_RE } from './richtext.js';
+
+// Personal detail tags show as a small "First name" chip in the text box. The chip carries the real tag, and
+// plainHtml() swaps every chip back for its tag, so saved and previewed HTML never contain a chip.
+function chip(tag) {
+  const { label, fallback } = tagLabel(tag);
+  return h('span', { class: 'tag-chip', contenteditable: 'false', 'data-tag': tag, title: fallback != null ? `Filled in for each person. Shows "${fallback}" when there is none.` : 'Filled in for each person when the email goes out.' }, label);
+}
+// Turns tags in text into chips. A caret or range end inside a replaced text node (given as a Range) is moved to the
+// same spot in the new nodes, or just after the chip if it sat inside a tag.
+function chipify(root, keepRange = null) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const hits = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue.includes('{{') && !n.parentElement?.closest('.tag-chip')) hits.push(n);
+  for (const n of hits) {
+    const text = n.nodeValue;
+    const parts = []; let at = 0;
+    for (const m of text.matchAll(TAG_RE)) {
+      if (m.index > at) parts.push({ node: document.createTextNode(text.slice(at, m.index)), from: at, to: m.index });
+      parts.push({ node: chip(m[0]), from: m.index, to: m.index + m[0].length, chip: true });
+      at = m.index + m[0].length;
+    }
+    if (!parts.length) continue;
+    if (at < text.length) parts.push({ node: document.createTextNode(text.slice(at)), from: at, to: text.length });
+    const ends = keepRange ? ['start', 'end'].filter((e) => keepRange[e + 'Container'] === n).map((e) => [e, keepRange[e + 'Offset']]) : [];
+    // A caret held as an offset in the parent, past this text node, shifts by the extra nodes put in its place.
+    const parent = n.parentNode; const idx = Array.prototype.indexOf.call(parent.childNodes, n);
+    const shifts = keepRange ? ['start', 'end'].filter((e) => keepRange[e + 'Container'] === parent && keepRange[e + 'Offset'] > idx).map((e) => [e, keepRange[e + 'Offset'] + parts.length - 1]) : [];
+    n.replaceWith(...parts.map((p) => p.node));
+    for (const [e, off] of shifts) keepRange[e === 'start' ? 'setStart' : 'setEnd'](parent, off);
+    for (const [e, off] of ends) {
+      const p = parts.find((x) => off >= x.from && off <= x.to && !(x.chip && off === x.from));
+      const set = e === 'start' ? 'setStart' : 'setEnd';
+      if (!p) keepRange[set + 'Before'](parts[0].node); // caret right before a tag at the very start
+      else if (p.chip) keepRange[set + 'After'](p.node);
+      else keepRange[set](p.node, off - p.from);
+    }
+  }
+}
+// Pasted HTML that came from a chip (copied inside the editor) keeps its tag, not the chip's label.
+function unchipHtml(html) {
+  if (!html.includes('data-tag')) return html;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const whole = new RegExp(`^${TAG_RE.source}$`);
+  doc.querySelectorAll('span.tag-chip[data-tag]').forEach((c) => { const t = c.getAttribute('data-tag'); if (whole.test(t)) c.replaceWith(doc.createTextNode(t)); });
+  return doc.body.innerHTML;
+}
+function plainHtml(area) {
+  if (!area.querySelector('.tag-chip')) return area.innerHTML;
+  const copy = area.cloneNode(true);
+  copy.querySelectorAll('.tag-chip').forEach((c) => c.replaceWith(document.createTextNode(c.dataset.tag || c.textContent)));
+  return copy.innerHTML;
+}
 
 const BLOCKS = {
   heading: ['Heading', () => ({ type: 'heading', text: 'A clear headline', size: 'h2', align: 'left' })],
@@ -45,6 +97,7 @@ export function richEditor(html, opts = {}) {
   const area = h('div', { class: 'rte-area', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': opts.label || 'Text', spellcheck: 'true',
     style: { textAlign: ['center', 'right'].includes(opts.align) ? opts.align : '', fontFamily: theme.font || 'Helvetica, Arial, sans-serif', fontSize: ptToPx(theme.font_size || 12) + 'px', color: theme.text || '#22252a', minHeight: (opts.minHeight || 120) + 'px' } });
   area.innerHTML = cleanRichHtml(html);
+  chipify(area);
   const source = h('textarea', { class: 'code rte-source', spellcheck: 'false', 'aria-label': 'HTML of this text', hidden: true });
   let range = null;
   let pendingSize = 0;
@@ -61,7 +114,7 @@ export function richEditor(html, opts = {}) {
     area.querySelectorAll('font[size="7"]').forEach((f) => { const s = h('span', { style: { fontSize: pendingSize + 'pt' } }); s.append(...f.childNodes); f.replaceWith(s); });
     area.querySelectorAll('span').forEach((s) => { if (s.style.fontSize === 'xxx-large' || s.style.fontSize === '-webkit-xxx-large') s.style.fontSize = pendingSize + 'pt'; });
   };
-  const sync = () => { fixSizes(); keep(); opts.onChange?.(area.innerHTML); };
+  const sync = () => { fixSizes(); keep(); opts.onChange?.(plainHtml(area)); };
   const cmd = (name, value = null) => {
     if (sourceMode) return;
     restore();
@@ -70,7 +123,18 @@ export function richEditor(html, opts = {}) {
     sync();
   };
   const insertHtml = (piece) => { restore(); document.execCommand('insertHTML', false, piece); sync(); };
-  area._insert = (text) => { restore(); document.execCommand('insertText', false, text); sync(); };
+  // A tag from "Insert a personal detail" goes in as a chip; anything else as plain text.
+  area._insert = (text) => {
+    restore();
+    const s = getSelection();
+    if (new RegExp(`^${TAG_RE.source}$`).test(text) && s.rangeCount && area.contains(s.anchorNode)) {
+      // insertHTML would push a non-editable chip at the end of a line out of its paragraph, so place it directly.
+      const r = s.getRangeAt(0); const c = chip(text);
+      r.deleteContents(); r.insertNode(c); r.setStartAfter(c); r.collapse(true);
+      s.removeAllRanges(); s.addRange(r);
+    } else document.execCommand('insertText', false, text);
+    sync();
+  };
 
   area.addEventListener('input', sync);
   area.addEventListener('keyup', keep);
@@ -80,9 +144,15 @@ export function richEditor(html, opts = {}) {
     const pasted = e.clipboardData?.getData('text/html');
     if (!pasted) return; // plain text pastes as plain text
     e.preventDefault();
-    document.execCommand('insertHTML', false, cleanRichHtml(pasted));
+    document.execCommand('insertHTML', false, cleanRichHtml(unchipHtml(pasted)));
+    const s = getSelection();
+    const here = s.rangeCount && area.contains(s.anchorNode) ? s.getRangeAt(0) : null;
+    chipify(area, here);
     sync();
   });
+  // A tag typed or pasted as plain text turns into a chip once the owner clicks away. The remembered caret
+  // moves with it, so "Insert a personal detail" still lands where the owner left off.
+  area.addEventListener('blur', () => { if (area.textContent.includes('{{')) chipify(area, range); });
 
   // A toolbar button never takes focus away from the text, so the selection stays put.
   const btn = (label, title, onclick, extra = {}) => h('button', { type: 'button', class: 'tb', title, 'aria-label': title, onmousedown: (e) => e.preventDefault(), onclick, ...extra }, label);
@@ -136,8 +206,8 @@ export function richEditor(html, opts = {}) {
   }, { class: 'tb wide' }) : null;
   const srcBtn = btn('</>', 'Edit this text as HTML', () => {
     sourceMode = !sourceMode;
-    if (sourceMode) { source.value = area.innerHTML; source.style.minHeight = Math.max(120, area.offsetHeight) + 'px'; }
-    else { area.innerHTML = cleanRichHtml(source.value); opts.onChange?.(area.innerHTML); }
+    if (sourceMode) { source.value = plainHtml(area); source.style.minHeight = Math.max(120, area.offsetHeight) + 'px'; }
+    else { area.innerHTML = cleanRichHtml(source.value); chipify(area); opts.onChange?.(plainHtml(area)); }
     area.hidden = sourceMode; source.hidden = !sourceMode;
     srcBtn.setAttribute('aria-pressed', String(sourceMode));
     toolbar.querySelectorAll('button, select, input').forEach((x) => { if (x !== srcBtn) x.disabled = sourceMode; });
@@ -158,7 +228,7 @@ export function richEditor(html, opts = {}) {
     btn('Tx', 'Clear formatting', () => { cmd('removeFormat'); cmd('unlink'); }), btn('↶', 'Undo (Ctrl+Z)', () => cmd('undo')), btn('↷', 'Redo (Ctrl+Y)', () => cmd('redo')),
     sigBtn ? [sep(), sigBtn] : null, h('span', { class: 'grow' }), srcBtn);
   const el = h('div', { class: 'rte' }, toolbar, area, source);
-  return { el, area, source, getHtml: () => (sourceMode ? cleanRichHtml(source.value) : area.innerHTML) };
+  return { el, area, source, getHtml: () => (sourceMode ? cleanRichHtml(source.value) : plainHtml(area)) };
 }
 
 function alignIcon(kind) {

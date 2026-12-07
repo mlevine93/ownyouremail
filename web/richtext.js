@@ -15,6 +15,23 @@ export const FONTS = [
 export const MAX_BLOCKS = 80; // per email; the server keeps no more than this
 export const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48];
 
+// The plain words the editor shows for a personal detail tag, so owners see "First name" instead of
+// {{ first_name|default:"there" }}. The saved email keeps the tag itself. Answers { label, fallback }.
+const TAG_WORDS = {
+  first_name: 'First name', last_name: 'Last name', email: 'Email address', phone: 'Mobile number', unsubscribe_url: 'Unsubscribe link',
+  'brand.name': 'Brand name', 'brand.website': 'Website', 'brand.address': 'Brand address', 'brand.full_address': 'Brand address', 'brand.from_name': 'From name',
+};
+export function tagLabel(tag) {
+  const inner = String(tag).replace(/^\{\{\s*|\s*\}\}$/g, '');
+  const [name, ...filters] = inner.split('|').map((x) => x.trim());
+  const def = filters.map((f) => /^default\s*:\s*(?:(["'])(.*)\1|([^\s"']+))$/.exec(f)).find(Boolean);
+  let label = Object.hasOwn(TAG_WORDS, name) ? TAG_WORDS[name] : '';
+  if (!label && /^(props|event)\.[\w.-]+$/.test(name)) label = name.slice(name.indexOf('.') + 1).replace(/[_.-]+/g, ' ');
+  return { label: label || name || 'Personal detail', fallback: def ? (def[2] ?? def[3]) : null };
+}
+// A whole tag, as it sits in text: {{ name }}, {{ name|filter:"x" }} or {{ name|default:x }}.
+export const TAG_RE = /\{\{\s*[\w.-]+(?:\s*\|\s*\w+(?:\s*:\s*(?:"[^"{}]*"|'[^'{}]*'|[^\s|{}"']+))?)*\s*\}\}/g;
+
 const TAGS = {
   p: 'p', div: 'div', br: 'br', span: 'span', font: 'span', b: 'strong', strong: 'strong', i: 'em', em: 'em', u: 'u',
   s: 's', strike: 's', del: 's', a: 'a', ul: 'ul', ol: 'ol', li: 'li', blockquote: 'blockquote',
