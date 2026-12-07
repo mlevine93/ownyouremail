@@ -164,8 +164,10 @@ export function createApp(cfg, overrides = {}) {
     // Older, cheaper hashes are upgraded the first time the right password comes in.
     if (needsRehash(u.pass_hash)) {
       const fresh = await hashPassword(String(body.password));
-      db.run('UPDATE users SET pass_hash = ? WHERE id = ? AND pass_hash = ?', fresh, u.id, u.pass_hash);
+      if (Number(db.run('UPDATE users SET pass_hash = ? WHERE id = ? AND pass_hash = ?', fresh, u.id, u.pass_hash).changes)) u.pass_hash = fresh;
     }
+    // The password may have been reset or changed while it was being checked. Only the one still on file signs in.
+    if (db.get('SELECT pass_hash FROM users WHERE id = ?', u.id)?.pass_hash !== u.pass_hash) fail(401, 'That email and password do not match.');
     return { ok: true, csrf: startSession(res, u.id) };
   }, { public: true, limit: [10, 15 * 60e3] });
   router.post('/api/logout', ({ req, res }) => {
@@ -178,7 +180,8 @@ export function createApp(cfg, overrides = {}) {
     const u = db.get('SELECT * FROM users WHERE id = ?', user.user_id);
     if (!(await verifyPassword(String(body.current ?? ''), u.pass_hash))) fail(400, 'Your current password is not right.');
     const next = await hashPassword(password(body.next));
-    db.run('UPDATE users SET pass_hash = ? WHERE id = ?', next, u.id);
+    // Only replaces the password that was just checked, never one reset in the meantime.
+    if (!Number(db.run('UPDATE users SET pass_hash = ? WHERE id = ? AND pass_hash = ?', next, u.id, u.pass_hash).changes)) fail(409, 'Your password was changed somewhere else a moment ago. Sign in again and try once more.');
     db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', u.id, user.token_hash);
     db.run(`DELETE FROM invites WHERE kind = 'reset' AND user_id = ? AND used_at IS NULL`, u.id);
     return { ok: true };

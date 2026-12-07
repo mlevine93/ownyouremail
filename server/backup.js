@@ -127,7 +127,7 @@ export function runBackupInBackground(app) {
     w.once('message', (m) => { settled = true; if (m.ok) ok(m.made); else no(Object.assign(new Error(m.message), m.status ? { status: m.status } : {})); });
     w.once('error', (e) => { settled = true; no(e); });
     w.once('exit', (code) => { if (!settled) no(new Error(`The backup thread stopped (code ${code}).`)); });
-  }).then((made) => backupDone(app, made), (e) => backupFailed(app, e)).finally(() => { app._backupRunning = null; });
+  }).then((made) => backupDone(app, made)).catch((e) => backupFailed(app, e)).finally(() => { app._backupRunning = null; });
   app._backupRunning = p;
   return p;
 }

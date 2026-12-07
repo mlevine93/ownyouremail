@@ -69,6 +69,9 @@ export function importPeople(app, brandId, csv, options = {}) {
 // other pages. Every row is an upsert, so if it stops partway, running the same file again finishes the job.
 export async function importPeopleInChunks(app, brandId, csv, options = {}, size = 2000) {
   const job = prepareImport(app, brandId, csv, options);
+  // A repeated address whose later row opts out (unsubscribed, bounced, STOP) is settled only when that later row is
+  // read. Saved in batches, the sender could reach them in between, so such a file is saved in one go instead.
+  if (job.laterOptOut()) return importPeople(app, brandId, csv, options);
   for (let start = 1; start < job.rows.length; start += size) {
     app.db.tx(() => { for (let r = start; r < Math.min(start + size, job.rows.length); r++) job.row(r); });
     if (start + size < job.rows.length) await new Promise((ok) => setImmediate(ok));
@@ -139,7 +142,20 @@ function prepareImport(app, brandId, csv, options) {
       if (fileStatus === 'blocked') { suppress(app, brandId, email, 'imported'); result.blocked++; }
       if (options.list_id && addToList(app, brandId, Number(options.list_id), profile.id, { source, trigger: !!options.trigger_flows })) result.added_to_list++;
   };
-  return { rows, result, row: row1 };
+  const laterOptOut = () => {
+    const ci = mapping.indexOf('consent'), si = mapping.indexOf('sms_consent');
+    if (ci < 0 && si < 0) return false;
+    const word = (row, i) => (i >= 0 ? String(row[i] ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '') : '');
+    const firstSeen = new Set();
+    for (let r = 1; r < rows.length; r++) {
+      const email = normEmail(rows[r][emailCol]);
+      if (!firstSeen.has(email)) { firstSeen.add(email); continue; }
+      const c = word(rows[r], ci);
+      if (BLOCKED_WORDS.test(c) || /^(unsubscribed|no|false|0|optout|optedout)$/.test(c) || SMS_OUT.test(word(rows[r], si))) return true;
+    }
+    return false;
+  };
+  return { rows, result, row: row1, laterOptOut };
 }
 
 // One address per line (or a CSV with an email column): addresses that must never be mailed.

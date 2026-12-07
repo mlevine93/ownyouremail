@@ -1,5 +1,6 @@
 // The outbox. Everything that might be emailed becomes a row in `messages` first; the worker sends from there.
 // A brand that is not switched to live never sends: its messages are rendered and kept as "dry" so you can read them.
+import crypto from 'node:crypto';
 import { rand } from './crypto.js';
 import { parse } from './db.js';
 import { buildEmail, applyTracking, contextFor } from './render.js';
@@ -261,9 +262,15 @@ async function deliver(app, msg) {
       return 'hold';
     }
   }
+  // A send cut off by a restart may only go again while Resend still remembers its key (see recoverInterrupted).
+  if (String(msg.provider_id || '').startsWith(RETRY_UNTIL) && app.now() > Number(msg.provider_id.slice(RETRY_UNTIL.length))) {
+    db.run(`UPDATE messages SET status = 'failed', reason = 'interrupted while sending and held too long to send again safely; not sent so nobody gets it twice' WHERE id = ? AND status = 'queued'`, msg.id);
+    return 'fail';
+  }
   // Claim the row before the network call. If the process dies mid-send the row stays "sending" and is never retried blindly.
-  const claimed = db.run(`UPDATE messages SET status = 'sending', subject = ?, html = ?, text = ?, attempts = attempts + 1 WHERE id = ? AND status = 'queued'`,
-    plan.subject, plan.html, plan.text, msg.id);
+  // The claim records which service and which saved account it went to, so a restart only resends through that same one.
+  const claimed = db.run(`UPDATE messages SET status = 'sending', subject = ?, html = ?, text = ?, provider = ?, provider_id = ?, attempts = attempts + 1 WHERE id = ? AND status = 'queued'`,
+    plan.subject, plan.html, plan.text, plan.brand.provider, claimMark(plan.brand), msg.id);
   if (!Number(claimed.changes)) return 'skip';
   const w = windowsOf(app).get(plan.brand.id + ':email');
   if (w) w.count++;
@@ -439,12 +446,27 @@ export function pruneBodies(app, days = Number(process.env.MESSAGE_KEEP_DAYS ?? 
 // message token as Resend's Idempotency-Key, and Resend answers a repeat inside 24 hours without sending a second
 // copy. The claim happened after send_after, so a send_after under 23 hours old keeps the retry inside that window.
 // Anything else (your own mail server, texts, older claims) is marked failed, so nobody gets it twice.
+// It must also have been claimed through the brand's current Resend service and saved account (the claim mark): a send
+// that was going through another service, or another key, is never resent. The retry carries a deadline 23 hours after
+// it first came due, checked again just before sending, since a pause or rate limit can hold it after the restart.
+const RETRY_UNTIL = 'retry-until:';
+export const claimMark = (brand) => 'claim:' + crypto.createHash('sha256').update(`${brand.id}|${brand.provider}|${brand.provider_config || ''}`).digest('hex').slice(0, 24);
 export function recoverInterrupted(app) {
   const now = app.now();
-  const retried = Number(app.db.run(
-    `UPDATE messages SET status = 'queued', send_after = ?, reason = 'interrupted by a restart; sent again with the same key, so it cannot arrive twice'
-     WHERE status = 'sending' AND channel = 'email' AND send_after > ? AND token != '' AND brand_id IN (SELECT id FROM brands WHERE provider IN ('resend', 'managed'))`,
-    now, now - 23 * 3600e3).changes);
+  const { db } = app;
+  let retried = 0;
+  db.tx(() => {
+    const rows = db.all(
+      `SELECT m.id, m.provider, m.provider_id, m.send_after, b.id AS brand_id, b.provider AS brand_provider, b.provider_config
+         FROM messages m JOIN brands b ON b.id = m.brand_id
+        WHERE m.status = 'sending' AND m.channel = 'email' AND m.token != '' AND m.send_after > ?`, now - 23 * 3600e3);
+    for (const r of rows) {
+      if (!['resend', 'managed'].includes(r.provider) || r.provider !== r.brand_provider) continue;
+      if (r.provider_id !== claimMark({ id: r.brand_id, provider: r.brand_provider, provider_config: r.provider_config })) continue;
+      retried += Number(db.run(`UPDATE messages SET status = 'queued', provider_id = ?, reason = 'interrupted by a restart; sent again with the same key, so it cannot arrive twice' WHERE id = ? AND status = 'sending'`,
+        RETRY_UNTIL + (r.send_after + 23 * 3600e3), r.id).changes);
+    }
+  });
   const failed = Number(app.db.run(
     `UPDATE messages SET status = 'failed', reason = 'interrupted while sending; not retried so nobody gets it twice' WHERE status = 'sending'`).changes);
   return { retried, failed };
