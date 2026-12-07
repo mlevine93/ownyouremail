@@ -210,6 +210,10 @@ export const MIGRATIONS = [
   `
   CREATE INDEX message_events_ts ON message_events(ts);
   `,
+  `
+  ALTER TABLE messages ADD COLUMN claim_mark TEXT NOT NULL DEFAULT '';
+  ALTER TABLE messages ADD COLUMN retry_until INTEGER;
+  `,
 ];
 
 export function openDb(file = ':memory:') {

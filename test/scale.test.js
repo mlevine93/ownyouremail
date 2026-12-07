@@ -103,3 +103,18 @@ test('0.7.5: a batched import with a later opt-out for a repeated address is sav
     assert.ok(app.db.get(`SELECT 1 AS x FROM suppressions WHERE email = 'a@x.test'`));
   } finally { app.db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); }
 });
+test('0.7.5: a texting STOP on a number an earlier row gave, under another email, also saves in one go', async () => {
+  const { importPeopleInChunks } = await import('../server/csv.js');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oye-imp3-'));
+  const cfg = { port: 0, host: '127.0.0.1', publicUrl: 'https://mail.example.test', secret: 'test-secret', isLocal: false, setupToken: 'x', tickMs: 1e9, dbFile: path.join(dataDir, 'mailroom.db'), trustProxy: false, dataDir };
+  const { app } = createApp(cfg, { db: openDb(cfg.dbFile), now: () => Date.UTC(2026, 0, 1), log: () => {} });
+  try {
+    const b = app.db.insert(`INSERT INTO brands(slug, name, from_name, from_email, postal_address, provider, live, public_key, rate_per_min, created_at) VALUES('a','A','A','a@a.test','1 Main St','none',0,'pk',600,0)`);
+    const lines = ['email,phone,sms_consent', 'a@x.test,732-555-0100,yes', 'b@x.test,,', 'c@x.test,,', 'd@x.test,(732) 555-0100,stop'];
+    let txs = 0, depth = 0; const tx = app.db.tx; app.db.tx = (fn) => { if (!depth) txs++; depth++; try { return tx(fn); } finally { depth--; } };
+    await importPeopleInChunks(app, b, lines.join('\n'), {}, 2);
+    app.db.tx = tx;
+    assert.equal(txs, 1);
+    assert.equal(app.db.get('SELECT COUNT(*) AS n FROM sms_optouts WHERE brand_id = ?', b).n, 1, 'the number is on the do-not-text list, which the sender checks');
+  } finally { app.db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); }
+});

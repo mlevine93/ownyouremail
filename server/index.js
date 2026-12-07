@@ -166,8 +166,10 @@ export function createApp(cfg, overrides = {}) {
       const fresh = await hashPassword(String(body.password));
       if (Number(db.run('UPDATE users SET pass_hash = ? WHERE id = ? AND pass_hash = ?', fresh, u.id, u.pass_hash).changes)) u.pass_hash = fresh;
     }
-    // The password may have been reset or changed while it was being checked. Only the one still on file signs in.
-    if (db.get('SELECT pass_hash FROM users WHERE id = ?', u.id)?.pass_hash !== u.pass_hash) fail(401, 'That email and password do not match.');
+    // The password may have been reset, changed or upgraded by another sign-in while it was being checked. Only a
+    // password that matches the one on file right now signs in.
+    const onFile = db.get('SELECT pass_hash FROM users WHERE id = ?', u.id)?.pass_hash;
+    if (onFile !== u.pass_hash && !(onFile && await verifyPassword(String(body.password), onFile) && db.get('SELECT pass_hash FROM users WHERE id = ?', u.id)?.pass_hash === onFile)) fail(401, 'That email and password do not match.');
     return { ok: true, csrf: startSession(res, u.id) };
   }, { public: true, limit: [10, 15 * 60e3] });
   router.post('/api/logout', ({ req, res }) => {

@@ -146,9 +146,14 @@ function prepareImport(app, brandId, csv, options) {
     const ci = mapping.indexOf('consent'), si = mapping.indexOf('sms_consent');
     if (ci < 0 && si < 0) return false;
     const word = (row, i) => (i >= 0 ? String(row[i] ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '') : '');
-    const firstSeen = new Set();
+    const pi = mapping.indexOf('phone');
+    const firstSeen = new Set(), phonesSeen = new Set();
     for (let r = 1; r < rows.length; r++) {
       const email = normEmail(rows[r][emailCol]);
+      // A texting opt-out belongs to the number, so a STOP on a number an earlier row (any email) gave counts too.
+      const phone = pi >= 0 ? normPhone(rows[r][pi], options.country) : '';
+      if (phone && phonesSeen.has(phone) && SMS_OUT.test(word(rows[r], si))) return true;
+      if (phone) phonesSeen.add(phone);
       if (!firstSeen.has(email)) { firstSeen.add(email); continue; }
       const c = word(rows[r], ci);
       if (BLOCKED_WORDS.test(c) || /^(unsubscribed|no|false|0|optout|optedout)$/.test(c) || SMS_OUT.test(word(rows[r], si))) return true;
