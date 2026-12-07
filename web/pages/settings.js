@@ -38,7 +38,7 @@ export async function settingsPage(args = []) {
   // The preview uses saved brand settings, so it refreshes after each save.
   const preview = () => api('POST', B('/render'), { content: sample }).then((r) => { frame.srcdoc = r.html; }).catch(() => {});
   preview();
-  const saveBrand = act(async () => { const sent = JSON.stringify(v); const r = await api('PATCH', B(''), v); saved = sent; state.brand = r.brand; await loadBrands(); toast('Saved.'); preview(); });
+  const saveBrand = act(async () => { const sent = JSON.stringify(v); const r = await api('PATCH', B(''), v); saved = sent; state.brand = r.brand; drawConfirm(); await loadBrands(); toast('Saved.'); preview(); });
   const color = (key, label) => h('label', { class: 'f' }, label, h('div', { class: 'row' }, h('input', { type: 'color', value: v.theme[key], oninput: (e) => { v.theme[key] = e.target.value; } })));
 
   // sending service
@@ -171,8 +171,17 @@ export async function settingsPage(args = []) {
   const smsBox = h('div', { class: 'stack' });
   const ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu', 'America/Toronto', 'America/Vancouver', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Australia/Sydney'];
   const hours = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i).map((n) => [n, n === 0 ? 'midnight' : n === 12 ? 'noon' : n < 12 ? `${n} am` : `${n - 12} pm`]);
+  // The first text a person gets, as it will read with the words above (same rule as server/sms.js smsConfirmText).
+  const firstTextPreview = h('div', { class: 'note' });
+  function drawConfirm() {
+    const freq = Array.from(String(sv.sms_settings.frequency || '').replace(/\s+/g, ' ').trim()).slice(0, 40).join('').replace(/[.\s]+$/, '') || 'Msg frequency varies';
+    // state.brand, not the b captured when the page opened: a rename saved since then must show here too.
+    const name = String((state.brand || b).name || '').trim() || 'Hi';
+    fill(firstTextPreview, h('b', {}, 'First text people get: '), `${name}: Reply YES to get our marketing texts. ${freq}. Msg & data rates may apply. Reply HELP for help, STOP to opt out.`);
+  }
   function drawSms() {
     const on = sv.sms_provider !== 'none';
+    drawConfirm();
     fill(smsBox, ...[
       field('Service', select([['none', 'None yet (texts are written to the Outbox only)'], ...Object.entries(SP).map(([k, x]) => [k, x.label])], sv.sms_provider, (x) => { sv.sms_provider = x; drawSms(); })),
       on ? h('div', { class: 'note' }, 'You need a Twilio account and a number that is approved for business texting. In the US that means registering your brand and campaign with the carriers first (Twilio calls it A2P 10DLC, or toll-free verification); Twilio walks you through it and unregistered numbers get blocked. Twilio bills you for each text.') : null,
@@ -192,6 +201,9 @@ export async function settingsPage(args = []) {
       h('div', { class: 'grid cols-2' },
         field('Fastest pace (texts per minute)', input(sv.sms_settings.rate_per_min, (x) => { sv.sms_settings.rate_per_min = Number(x) || 30; }, { type: 'number', min: 1, max: 600 })),
         field('Country code for numbers typed without one', input(sv.sms_settings.country, (x) => { sv.sms_settings.country = x; }, { inputmode: 'numeric' }), '1 is the US and Canada.')),
+      field('How often you text', input(sv.sms_settings.frequency || '', (x) => { sv.sms_settings.frequency = x; drawConfirm(); }, { maxlength: 80, placeholder: 'Msg frequency varies' }),
+        'Use the same words you gave the carriers when you registered, for example "Up to 4 msgs/month". Up to 40 characters. It goes in the first text and in the standard texting wording on your sign-up forms. A form where you wrote your own texting wording keeps your words, so update those by hand.'),
+      firstTextPreview,
       h('div', { class: 'row' }, h('div', { class: 'grow' }), h('button', { class: 'btn primary', onclick: act(async () => { const sent = JSON.stringify(sv); await api('PATCH', B(''), sv); snap.sv = sent; toast('Text message settings saved.'); await reload(); }) }, 'Save text settings'))].filter(Boolean));
   }
   drawSms();
@@ -309,6 +321,7 @@ await fetch("${base}/api/v1/identify", {
     } }, label));
   function show(key, focus) {
     memo.tab = key;
+    if (key === 'texts') drawConfirm();
     // Keep the address in step with the open tab, so a link to another tab always moves.
     history.replaceState(null, '', location.hash.replace(/(\/settings)(\/[^/]*)?$/, '$1/' + key));
     memo.hash = location.hash;

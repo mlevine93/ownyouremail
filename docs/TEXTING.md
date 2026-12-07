@@ -40,6 +40,8 @@ Anyone can type anyone's number into a sign-up form, so a number that comes from
 
 > Acme: Reply YES to get our marketing texts. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.
 
+"Msg frequency varies" is the default. Set your own line under **Settings > Text messages > How often you text** (for example "Up to 4 msgs/month"), using the same words you registered with the carriers. It replaces the default in this text and in the standard texting wording on your sign-up forms; a form with its own texting wording keeps it.
+
 Until they reply YES (or START), their text status is **Asked by text, waiting for YES** and they get no marketing texts. An automation text waits up to a day for the answer, then is dropped. Text campaigns leave them out.
 
 - One question per number per day, and at most 60 an hour per brand, so a form cannot be used to flood a phone or run up your texting bill.

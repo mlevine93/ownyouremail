@@ -59,11 +59,21 @@ export function homeNumber(phone, country = '1') {
   return country !== '1' || !NANP_ABROAD.has(p.slice(2, 5));
 }
 
+// How often the brand texts, in the words it registered with the carriers ("Up to 4 msgs/month"). Carriers compare
+// the confirmation text, the sign-up form and the registration, so each brand sets its own. One line, no full stop.
+export const SMS_FREQUENCY_DEFAULT = 'Msg frequency varies';
+export const SMS_FREQUENCY_MAX = 40;
+export function cleanFrequency(v) {
+  // Cut by character, not by UTF-16 unit, so an emoji at the limit is dropped whole instead of split in half.
+  const s = Array.from(String(v ?? '').replace(/\s+/g, ' ').trim()).slice(0, SMS_FREQUENCY_MAX).join('').replace(/[.\s]+$/, '');
+  return s || SMS_FREQUENCY_DEFAULT;
+}
+
 // The one text a person gets after asking for texts on a form, before anything else is sent.
 export const smsConfirmText = (brand) =>
-  `${String(brand.name || '').trim() || 'Hi'}: Reply YES to get our marketing texts. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.`;
+  `${String(brand.name || '').trim() || 'Hi'}: Reply YES to get our marketing texts. ${smsSettings(brand).frequency}. Msg & data rates may apply. Reply HELP for help, STOP to opt out.`;
 
-export const SMS_DEFAULTS = { timezone: 'America/New_York', start: 9, end: 20, country: '1', rate_per_min: 30 };
+export const SMS_DEFAULTS = { timezone: 'America/New_York', start: 9, end: 20, country: '1', rate_per_min: 30, frequency: SMS_FREQUENCY_DEFAULT };
 export function smsSettings(brand) {
   const s = typeof brand?.sms_settings === 'string' ? parse(brand.sms_settings, {}) : brand?.sms_settings || {};
   const hour = (v, d) => (Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 24 && v !== '' && v != null ? Number(v) : d);
@@ -74,6 +84,7 @@ export function smsSettings(brand) {
   return {
     timezone, start, end, country: String(s.country || SMS_DEFAULTS.country).replace(/\D/g, '').slice(0, 4) || '1',
     rate_per_min: Math.max(1, Math.min(600, Number(s.rate_per_min) || SMS_DEFAULTS.rate_per_min)),
+    frequency: cleanFrequency(s.frequency),
   };
 }
 

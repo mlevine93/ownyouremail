@@ -302,7 +302,7 @@ export function publicRoutes(r, app) {
 ${c.ask_name ? '<label for="n">First name</label><input id="n" name="first_name" autocomplete="given-name">' : ''}
 <label for="e">Email</label><input id="e" name="email" type="email" autocomplete="email" required>
 ${c.ask_phone ? `<label for="p">Mobile number (optional)</label><input id="p" name="phone" type="tel" autocomplete="tel">
-<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 12px"><input type="checkbox" name="sms_ok" style="width:auto;margin:3px 0 0"><span>${esc(c.sms_consent_text || `Yes, ${brand.name} may send me marketing texts at this number, including automated ones. Consent is not a condition of purchase. Message and data rates may apply. Message frequency varies. Reply STOP to opt out, HELP for help.`)}</span></label>` : ''}
+<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 12px"><input type="checkbox" name="sms_ok" style="width:auto;margin:3px 0 0"><span>${esc(c.sms_consent_text || `Yes, ${brand.name} may send me marketing texts at this number, including automated ones. Consent is not a condition of purchase. Message and data rates may apply. ${smsSettings(brand).frequency}. Reply STOP to opt out, HELP for help.`)}</span></label>` : ''}
 <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
 <p id="err" role="alert" style="color:#b42318;display:none"></p>
 <button type="submit">${esc(c.button || 'Sign up')}</button>

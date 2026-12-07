@@ -183,3 +183,15 @@ test('review fixes: confirm-by-email forms ask by text too, Caribbean +1 numbers
     assert.equal(t.app.db.get('SELECT send_after FROM messages WHERE id = ?', due).send_after, Date.UTC(2026, 0, 5, 16));
   } finally { await t.inst.stop(); }
 });
+
+test('each brand words its own texting frequency, in the first text and on its forms', async () => {
+  const t = await setup();
+  try {
+    t.app.db.run('UPDATE brands SET sms_settings = ? WHERE id = ?', JSON.stringify({ frequency: '  Up to 4 msgs/month.  ' }), t.brandId);
+    await t.form({ email: 'f@x.test', phone: '212-555-0109', sms_ok: 'on' });
+    await t.run();
+    assert.equal(t.texts.at(-1).body, 'Acme: Reply YES to get our marketing texts. Up to 4 msgs/month. Msg & data rates may apply. Reply HELP for help, STOP to opt out.');
+    const page = await (await fetch(`${t.base}/f/ftok`)).text();
+    assert.match(page, /Message and data rates may apply\. Up to 4 msgs\/month\. Reply STOP/);
+  } finally { await t.inst.stop(); }
+});

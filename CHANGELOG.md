@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.4 (2026-12-07)
+
+**Your own texting frequency line**
+- New setting under Settings > Text messages: "How often you text". Each brand can set the line the carriers approved, such as "Up to 4 msgs/month", in place of "Msg frequency varies".
+- It is used in the "Reply YES" confirmation text and in the standard texting wording on sign-up forms. Forms with their own texting wording keep it.
+- Up to 40 characters; a live preview shows the first text exactly as people will get it.
+
 ## 0.7.3 (2026-12-05)
 
 **Texting quiet hours in each person's time zone**

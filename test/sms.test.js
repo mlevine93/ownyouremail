@@ -7,7 +7,7 @@ import { upsertProfile, addToList, trackEvent, unsubscribe, smsUnsubscribe } fro
 import { tickFlows, cleanSteps } from '../server/flows.js';
 import { tickCampaigns, audienceProfiles } from '../server/campaigns.js';
 import { tickSender, sendTestSms } from '../server/sender.js';
-import { normPhone, smsSegments, renderSms, quietUntil, recipientZones, twilioSignatureOk, isStop, isStart } from '../server/sms.js';
+import { normPhone, smsSegments, renderSms, quietUntil, recipientZones, twilioSignatureOk, isStop, isStart, smsSettings, smsConfirmText } from '../server/sms.js';
 import { AREA_CODE_ZONES } from '../server/area-codes.js';
 import { importPeople } from '../server/csv.js';
 
@@ -362,4 +362,18 @@ test('second review: blank-number takeover, repeated import rows, Twilio opt-out
     assert.equal(t.get(p.id).sms_status, 'unsubscribed');
     assert.equal(t.app.db.get(`SELECT COUNT(*) AS n FROM events WHERE name = 'Replied by Text'`).n, 0);
   } finally { await t.inst.stop(); }
+});
+
+test('texting frequency line: cleaned, capped, defaulted, and the first text stays one text', () => {
+  assert.equal(smsSettings({}).frequency, 'Msg frequency varies');
+  assert.equal(smsSettings({ sms_settings: { frequency: '   ' } }).frequency, 'Msg frequency varies');
+  assert.equal(smsSettings({ sms_settings: { frequency: 'Up to 4\n msgs/month...' } }).frequency, 'Up to 4 msgs/month');
+  assert.equal(smsSettings({ sms_settings: JSON.stringify({ frequency: 'x'.repeat(80) }) }).frequency.length, 40);
+  const text = smsConfirmText({ name: "Zip's Mailbox Club", sms_settings: { frequency: 'Up to 4 msgs/month' } });
+  assert.equal(text, "Zip's Mailbox Club: Reply YES to get our marketing texts. Up to 4 msgs/month. Msg & data rates may apply. Reply HELP for help, STOP to opt out.");
+  assert.equal(smsSegments(text).segments, 1);
+  const cut = smsSettings({ sms_settings: { frequency: 'a'.repeat(39) + '\u{1F600}\u{1F600}' } }).frequency;
+  assert.equal(Array.from(cut).length, 40);
+  assert.equal(cut.endsWith('\u{1F600}'), true);
+  assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(cut), false);
 });
