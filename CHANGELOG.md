@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.7.5 (2026-12-07)
+
+**Easier email editor**
+- Personal details such as `{{ first_name }}` show as plain-word chips ("First name", "Brand name") while you write. The saved email still holds the tags.
+- Undo and redo cover the chips. Bold, colors and links now wrap a chip along with the words around it.
+
+**Safer accounts**
+- Only the owner can add or import brands. Each brand carries its own month of included emails.
+- Passwords are stored at a stronger setting and checked without pausing the app. Older passwords upgrade by themselves at your next sign-in.
+
+**Restarts**
+- An email cut off mid-send by a restart now goes again when it was going through Resend (your own account or included sending). Resend drops the repeat, so nobody gets two. Texts and your own mail server still mark it failed, so nobody gets two there either.
+
+**Big lists**
+- Segments with list or activity conditions are worked out in a few lookups for the whole brand, not one per person. On 20,000 people this takes well under 3 seconds.
+- CSV imports save 2,000 rows at a time, so sending and the pages keep working during a big import. If one stops partway, importing the same file again finishes it.
+- Daily and "run one now" backups copy the database on a separate thread.
+
+**Tidier storage**
+- Opens, clicks and delivery receipts older than the message-keep age (`MESSAGE_KEEP_DAYS`, default 365) are cleared with the old email bodies. Each email keeps its own opened and clicked marks, so reports are unchanged. Bounces, spam reports and unsubscribes are kept.
+- Sign-up and reset links that were used or expired over 30 days ago are cleared.
+
+**Shopify**
+- The connect steps are in plain English. They say what each box is for, and that the app can read customers, orders and carts but cannot change the store.
+
 ## 0.7.4 (2026-12-07)
 
 **Your own texting frequency line**
