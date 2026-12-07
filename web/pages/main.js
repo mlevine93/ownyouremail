@@ -79,12 +79,17 @@ function importBrandButton() {
 
 export async function brandsPage() {
   const brands = state.brands;
+  const owner = state.role === 'owner'; // only the owner adds brands
+  if (!brands.length && !owner) {
+    return h('div', { class: 'stack' }, pagehead('Welcome to Own Your Email', 'You are signed in as a team member.'),
+      h('div', { class: 'card' }, empty('No brands for you yet', 'The owner of this Own Your Email adds brands and chooses who can see them. Ask them to give you access.')));
+  }
   if (!brands.length) {
     return h('div', { class: 'stack' }, pagehead('Welcome to Own Your Email', 'Start by adding the first business you send email for. It takes a minute.'),
       h('div', { class: 'card' }, empty('Add your first brand', 'A brand is one business: its own subscribers, emails, colors and From address. It starts in test mode, so nothing reaches a customer until you say so.', h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'btn primary', onclick: newBrandDialog }, icon('plus'), 'Add your first brand'), importBrandButton()))));
   }
   return h('div', { class: 'stack' },
-    pagehead('All brands', 'Each one keeps its own people, emails and sending address.', importBrandButton(), h('button', { class: 'btn primary', onclick: newBrandDialog }, icon('plus'), 'Add a brand')),
+    pagehead('All brands', 'Each one keeps its own people, emails and sending address.', ...(owner ? [importBrandButton(), h('button', { class: 'btn primary', onclick: newBrandDialog }, icon('plus'), 'Add a brand')] : [])),
     h('div', { class: 'grid brandgrid' }, brands.map((b) => h('a', { class: 'card brandcard', href: `#/b/${b.id}/home` },
       h('div', { class: 'row' }, avatar(b), h('div', { class: 'grow' }, h('h2', {}, b.name), h('small', {}, b.from_email || 'No From address yet')), pill(b.live ? 'live' : 'dry', b.live ? 'Live' : 'Test mode')),
       h('div', { class: 'grid cols-3' },

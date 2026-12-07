@@ -301,13 +301,14 @@ test('logins: invite link makes a member who sees only their brands; owner-only 
     assert.equal((await member.call('GET', '/api/admin/users')).status, 403);
     assert.equal((await member.call('POST', '/api/admin/invites', { name: 'x', all_brands: true })).status, 403);
     assert.equal((await member.call('DELETE', `/api/admin/b/${other}`, { confirm: 'Beta Shop' })).status, 403, 'only the owner deletes a brand');
-    const made = await member.call('POST', '/api/admin/brands', { name: 'Their Shop' });
-    assert.ok((await member.call('GET', '/api/admin/brands')).json.brands.some((b) => b.id === made.json.brand.id), 'a member sees the brand they made');
+    // Each brand brings its own month of included emails, so only the owner adds brands.
+    assert.equal((await member.call('POST', '/api/admin/brands', { name: 'Their Shop' })).status, 403, 'a member cannot add a brand');
+    assert.equal((await member.call('POST', '/api/admin/brands/import', { format: 'x' })).status, 403, 'nor import one');
     const users = (await owner.call('GET', '/api/admin/users')).json.users;
     const memberId = users.find((u) => u.email === 'member@x.co').id;
     assert.equal((await owner.call('PATCH', `/api/admin/users/${users[0].id}`, { all_brands: false })).status, 400, 'the owner cannot be demoted');
     await owner.call('PATCH', `/api/admin/users/${memberId}`, { all_brands: true });
-    assert.equal((await member.call('GET', '/api/admin/brands')).json.brands.length, 3);
+    assert.equal((await member.call('GET', '/api/admin/brands')).json.brands.length, 2);
     const reset = await owner.call('POST', `/api/admin/users/${memberId}/reset`, {});
     const r2 = agent();
     assert.equal((await r2.call('POST', '/api/invite/' + reset.json.link.split('/join/')[1], { password: 'brand new pass 1' })).status, 200);

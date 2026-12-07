@@ -118,7 +118,8 @@ export function adminRoutes(r, app) {
     if (sharedOn(app) && !fromEmail) useShared(id, slug, user);
     grantBrand(app, user, id);
     return { brand: brandOut(app, db.get('SELECT * FROM brands WHERE id = ?', id)) };
-  });
+    // Owner only: each brand gets its own month of included emails, so a team member making brands would hand out more sending.
+  }, { owner: true });
 
   r.get(B, ({ brand }) => ({ brand: brandOut(app, brand) }));
 
@@ -130,7 +131,7 @@ export function adminRoutes(r, app) {
     audit(brand.id, 'brand.export');
     return null;
   });
-  r.post(`${A}/brands/import`, ({ body, user }) => { const out = importBrand(app, body); grantBrand(app, user, out.id); return out; }, { big: true });
+  r.post(`${A}/brands/import`, ({ body, user }) => { const out = importBrand(app, body); grantBrand(app, user, out.id); return out; }, { big: true, owner: true });
 
   r.patch(B, ({ brand, body }) => {
     const next = { ...brand };

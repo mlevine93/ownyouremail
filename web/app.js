@@ -48,7 +48,7 @@ function brandMenu(anchor) {
   menu(anchor, [
     { label: 'Switch brand' },
     ...state.brands.map((b) => ({ label: b.name, icon: avatar(b), href: `#/b/${b.id}/home` })),
-    '-', { label: 'All brands', icon: icon('grid'), href: '#/brands' }, { label: 'Add a brand', icon: icon('plus'), onclick: newBrandDialog },
+    '-', { label: 'All brands', icon: icon('grid'), href: '#/brands' }, ...(state.role === 'owner' ? [{ label: 'Add a brand', icon: icon('plus'), onclick: newBrandDialog }] : []),
   ]);
 }
 
