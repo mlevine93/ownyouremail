@@ -280,7 +280,8 @@ export function createApp(cfg, overrides = {}) {
     app, server, tick,
     start() {
       const stuck = recoverInterrupted(app);
-      if (stuck) app.log(`${stuck} message(s) were interrupted mid-send last time and were not retried.`);
+      if (stuck.retried) app.log(`${stuck.retried} email(s) were interrupted mid-send last time and are being sent again (Resend drops a repeat).`);
+      if (stuck.failed) app.log(`${stuck.failed} message(s) were interrupted mid-send last time and were not retried.`);
       timer = setInterval(tick, cfg.tickMs);
       return new Promise((resolve) => server.listen(cfg.port, cfg.host, () => resolve(server.address())));
     },

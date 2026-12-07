@@ -427,10 +427,20 @@ export function pruneBodies(app, days = Number(process.env.MESSAGE_KEEP_DAYS ?? 
      WHERE id IN (SELECT id FROM messages WHERE created_at < ? AND html != '' ORDER BY created_at LIMIT 2000)`, cutoff).changes);
 }
 
-// On startup: anything left "sending" was interrupted mid-call. We do not know if it went out, so we do not resend it.
+// On startup: anything left "sending" was interrupted mid-call, and we do not know if it went out.
+// Email through Resend (the brand's own account or included sending) is safe to send again: every email carries its
+// message token as Resend's Idempotency-Key, and Resend answers a repeat inside 24 hours without sending a second
+// copy. The claim happened after send_after, so a send_after under 23 hours old keeps the retry inside that window.
+// Anything else (your own mail server, texts, older claims) is marked failed, so nobody gets it twice.
 export function recoverInterrupted(app) {
-  return Number(app.db.run(
+  const now = app.now();
+  const retried = Number(app.db.run(
+    `UPDATE messages SET status = 'queued', send_after = ?, reason = 'interrupted by a restart; sent again with the same key, so it cannot arrive twice'
+     WHERE status = 'sending' AND channel = 'email' AND send_after > ? AND token != '' AND brand_id IN (SELECT id FROM brands WHERE provider IN ('resend', 'managed'))`,
+    now, now - 23 * 3600e3).changes);
+  const failed = Number(app.db.run(
     `UPDATE messages SET status = 'failed', reason = 'interrupted while sending; not retried so nobody gets it twice' WHERE status = 'sending'`).changes);
+  return { retried, failed };
 }
 
 // The brand row plus its saved signatures, which signature blocks and {% signature %} tags read.

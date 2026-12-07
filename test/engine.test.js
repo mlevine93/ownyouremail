@@ -364,3 +364,20 @@ test('a mail server refusing the recipient: a missing mailbox is a hard bounce, 
     assert.equal(err.badAddress, true);
   } finally { server.close(); }
 });
+
+test('0.7.5: a send cut off by a restart goes again only where Resend drops a repeat', async () => {
+  const { recoverInterrupted } = await import('../server/sender.js');
+  const t = setup();
+  const now = t.app.now();
+  const resend = t.app.db.insert(`INSERT INTO brands(slug, name, from_email, provider, live, public_key, created_at) VALUES('r','R','a@r.test','resend',1,'pk_r',?)`, now);
+  const smtp = t.app.db.insert(`INSERT INTO brands(slug, name, from_email, provider, live, public_key, created_at) VALUES('s','S','a@s.test','smtp',1,'pk_s',?)`, now);
+  const msg = (brand, extra = {}) => t.app.db.insert(`INSERT INTO messages(brand_id, kind, to_email, to_phone, status, token, created_at, send_after, channel) VALUES(?,?,?,?,'sending',?,?,?,?)`,
+    brand, 'campaign', extra.phone ? '' : 'x@y.test', extra.phone || '', 'tok' + Math.random(), now, extra.after ?? now - 3600e3, extra.phone ? 'sms' : 'email');
+  const fresh = msg(resend), old = msg(resend, { after: now - 30 * 3600e3 }), own = msg(smtp), text = msg(resend, { phone: '+17325550100' });
+  assert.deepEqual(recoverInterrupted(t.app), { retried: 1, failed: 3 });
+  const st = (id) => t.app.db.get('SELECT status FROM messages WHERE id = ?', id).status;
+  assert.equal(st(fresh), 'queued', 'Resend email inside the 24-hour window is sent again');
+  assert.equal(st(old), 'failed', 'too old for the repeat check');
+  assert.equal(st(own), 'failed', 'own mail server has no repeat check');
+  assert.equal(st(text), 'failed', 'Twilio has no repeat check');
+});
