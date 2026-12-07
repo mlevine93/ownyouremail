@@ -49,13 +49,14 @@ function fieldValue(profile, field, ctx) {
 
 function test(app, profile, c, ctx) {
   const now = app.now();
+  const pre = ctx?.pre?.get(c);
   if (c.type === 'list') {
-    const inList = !!app.db.get('SELECT 1 AS x FROM list_members WHERE list_id = ? AND profile_id = ?', Number(c.list_id) || 0, profile.id);
+    const inList = pre ? pre.has(profile.id) : !!app.db.get('SELECT 1 AS x FROM list_members WHERE list_id = ? AND profile_id = ?', Number(c.list_id) || 0, profile.id);
     return c.op === 'not_in' ? !inList : inList;
   }
   if (c.type === 'event') {
     const since = Number(c.days) > 0 ? now - Number(c.days) * DAY : 0;
-    const n = app.db.get('SELECT COUNT(*) AS n FROM events WHERE profile_id = ? AND name = ? AND ts >= ?', profile.id, String(c.name || ''), since).n;
+    const n = pre ? pre.get(profile.id) || 0 : app.db.get('SELECT COUNT(*) AS n FROM events WHERE profile_id = ? AND name = ? AND ts >= ?', profile.id, String(c.name || ''), since).n;
     const count = Math.max(0, Number(c.count) || 0);
     if (c.op === 'never') return n === 0;
     if (c.op === 'at_most') return n <= count;
@@ -72,11 +73,23 @@ export function evaluate(app, profile, rules, ctx = {}) {
     : conditions.every((c) => test(app, profile, c, ctx));
 }
 
-// Every profile of a brand that matches. Fine for tens of thousands of profiles; index-backed lookups per condition.
+// Every profile of a brand that matches. List and event conditions are looked up once for the whole brand
+// (one query per condition) instead of once per person, so a big list costs a few queries, not one per person.
 export function matchProfiles(app, brandId, rules) {
+  const { db } = app;
+  const now = app.now();
+  const pre = new Map();
+  for (const c of rules?.conditions || []) {
+    if (c.type === 'list') {
+      pre.set(c, new Set(db.all('SELECT m.profile_id AS id FROM list_members m JOIN profiles p ON p.id = m.profile_id WHERE m.list_id = ? AND p.brand_id = ?', Number(c.list_id) || 0, brandId).map((r) => r.id)));
+    } else if (c.type === 'event') {
+      const since = Number(c.days) > 0 ? now - Number(c.days) * DAY : 0;
+      pre.set(c, new Map(db.all('SELECT e.profile_id AS id, COUNT(*) AS n FROM events e JOIN profiles p ON p.id = e.profile_id WHERE p.brand_id = ? AND e.name = ? AND e.ts >= ? GROUP BY e.profile_id', brandId, String(c.name || ''), since).map((r) => [r.id, r.n])));
+    }
+  }
   const out = [];
-  for (const p of app.db.all('SELECT * FROM profiles WHERE brand_id = ? ORDER BY id', brandId)) {
-    if (evaluate(app, p, rules)) out.push(p);
+  for (const p of db.all('SELECT * FROM profiles WHERE brand_id = ? ORDER BY id', brandId)) {
+    if (evaluate(app, p, rules, { pre })) out.push(p);
   }
   return out;
 }

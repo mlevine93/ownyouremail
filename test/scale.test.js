@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { openDb } from '../server/db.js';
+import { createApp } from '../server/index.js';
+import { matchProfiles, evaluate } from '../server/rules.js';
+
+test('0.7.5: a segment over 20,000 people is worked out in a few queries and matches the person-by-person answer', () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oye-scale-'));
+  const cfg = { port: 0, host: '127.0.0.1', publicUrl: 'https://mail.example.test', secret: 'test-secret', isLocal: false, setupToken: 'x', tickMs: 1e9, dbFile: path.join(dataDir, 'mailroom.db'), trustProxy: false, dataDir };
+  const now = Date.UTC(2026, 0, 1);
+  const { app } = createApp(cfg, { db: openDb(cfg.dbFile), now: () => now, log: () => {} });
+  try {
+    const { db } = app;
+    const b = db.insert(`INSERT INTO brands(slug, name, from_name, from_email, postal_address, provider, live, public_key, rate_per_min, created_at) VALUES('a','A','A','a@a.test','1 Main St','none',0,'pk',600,?)`, now);
+    const other = db.insert(`INSERT INTO brands(slug, name, from_name, from_email, postal_address, provider, live, public_key, rate_per_min, created_at) VALUES('b','B','B','b@b.test','1 Main St','none',0,'pk2',600,?)`, now);
+    const list = db.insert(`INSERT INTO lists(brand_id, name, created_at) VALUES(?, 'VIP', ?)`, b, now);
+    db.tx(() => {
+      for (let i = 0; i < 20000; i++) {
+        const id = db.insert(`INSERT INTO profiles(brand_id, email, status, token, created_at, updated_at) VALUES(?,?,?,?,?,?)`, b, `p${i}@x.test`, i % 3 ? 'subscribed' : 'none', `t${i}`, now, now);
+        if (i % 2) db.run('INSERT INTO list_members(list_id, profile_id, added_at) VALUES(?,?,?)', list, id, now);
+        for (let k = 0; k < i % 4; k++) db.run(`INSERT INTO events(brand_id, profile_id, name, ts) VALUES(?,?,'Placed Order',?)`, b, id, now - (k * 20 + 1) * 86400e3);
+      }
+      // Another brand's person in the same list id space must never count.
+      const o = db.insert(`INSERT INTO profiles(brand_id, email, status, token, created_at, updated_at) VALUES(?,?,?,?,?,?)`, other, 'o@x.test', 'subscribed', 'to', now, now);
+      db.run(`INSERT INTO events(brand_id, profile_id, name, ts) VALUES(?,?,'Placed Order',?)`, other, o, now);
+    });
+    const rules = { match: 'all', conditions: [
+      { type: 'list', op: 'in', list_id: list },
+      { type: 'event', name: 'Placed Order', op: 'at_least', count: 2, days: 30 },
+      { type: 'prop', field: 'status', op: 'eq', value: 'subscribed' },
+    ] };
+    const t0 = performance.now();
+    const fast = matchProfiles(app, b, rules).map((p) => p.id);
+    const ms = performance.now() - t0;
+    const slow = db.all('SELECT * FROM profiles WHERE brand_id = ? ORDER BY id', b).filter((p) => evaluate(app, p, rules)).map((p) => p.id);
+    assert.deepEqual(fast, slow);
+    assert.ok(fast.length > 1000, `expected a real match, got ${fast.length}`);
+    assert.ok(ms < 3000, `took ${Math.round(ms)} ms`);
+    const anyRules = { match: 'any', conditions: [{ type: 'list', op: 'not_in', list_id: list }, { type: 'event', name: 'Placed Order', op: 'never', count: 0, days: 0 }] };
+    assert.deepEqual(matchProfiles(app, b, anyRules).map((p) => p.id), db.all('SELECT * FROM profiles WHERE brand_id = ? ORDER BY id', b).filter((p) => evaluate(app, p, anyRules)).map((p) => p.id));
+  } finally {
+    app.db.close(); fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
