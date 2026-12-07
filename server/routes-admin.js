@@ -14,7 +14,7 @@ import { cleanRichHtml, cleanSigName } from '../web/richtext.js';
 import { PROVIDERS, sendTest, sendTestSms, withSignatures, sendingPause } from './sender.js';
 import { SMS_PROVIDERS, smsSettings, smsSegments, renderSms, cleanSmsBody, normPhone } from './sms.js';
 import { smsUnsubscribe } from './audience.js';
-import { previewImport, importPeople, importSuppressions, toCsv } from './csv.js';
+import { previewImport, importPeopleInChunks, importSuppressions, toCsv } from './csv.js';
 import { checkDomain } from './dns-check.js';
 import { lintCampaign, checkCampaignBeforeSend } from './linter.js';
 import { RECIPES } from './recipes.js';
@@ -22,7 +22,7 @@ const SHOPIFY_EVENTS = ['Placed Order', 'Started Checkout'];
 import { exportBrand, importBrand } from './portable.js';
 import { canSeeBrand, grantBrand } from './accounts.js';
 import { managedOn, sharedOn, sharedAddress, sharedConfig, sharedPause, limitFor, listDomains, sendingDomain, createDomain, getDomain, verifyDomain, deleteDomain, sentThisMonth } from './managed.js';
-import { backupsDir, listBackups, runBackup, backupKeep, sendNewestBackup, backupLinkInfo, createBackupLink, cancelBackupLink } from './backup.js';
+import { backupsDir, listBackups, runBackupInBackground, backupKeep, sendNewestBackup, backupLinkInfo, createBackupLink, cancelBackupLink } from './backup.js';
 
 const DAY = 86400e3;
 const REENTRY = ['once', 'one_at_a_time', 'always'];
@@ -452,9 +452,9 @@ export function adminRoutes(r, app) {
   });
 
   r.post(`${B}/import/preview`, ({ body }) => previewImport(str(body.csv, 20e6)), { big: true });
-  r.post(`${B}/import`, ({ brand, body }) => {
+  r.post(`${B}/import`, async ({ brand, body }) => {
     if (body.list_id) own('lists', body.list_id, brand.id);
-    const result = importPeople(app, brand.id, str(body.csv, 20e6), {
+    const result = await importPeopleInChunks(app, brand.id, str(body.csv, 20e6), {
       list_id: Number(body.list_id) || 0, consent: body.consent === true, consent_source: str(body.consent_source, 200) || 'import',
       mapping: body.mapping, trigger_flows: body.trigger_flows === true, sms_consent: body.sms_consent === true, country: smsSettings(brand).country,
     });
@@ -1044,9 +1044,9 @@ export function adminRoutes(r, app) {
     link: backupLinkInfo(app),
   });
   r.get(`${A}/backups`, () => backupStatus(), { owner: true });
-  r.post(`${A}/backups`, () => {
+  r.post(`${A}/backups`, async () => {
     let made;
-    try { made = runBackup(app); } catch (e) { fail(e.status || 500, e.status ? e.message : 'The backup could not be taken. The reason is shown under "last error".'); }
+    try { made = await runBackupInBackground(app); } catch (e) { fail(e.status || 500, e.status ? e.message : 'The backup could not be taken. The reason is shown under "last error".'); }
     return { ok: true, backup: { name: made.name, at: new Date(made.at).toISOString(), people: made.people }, ...backupStatus() };
   }, { owner: true, limit: [12, 3600e3] });
   // The newest backup as one .tar.gz file: the database copy, secret.key and uploads. Streamed, never cached.

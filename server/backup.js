@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
+import { Worker } from 'node:worker_threads';
 
 const NAME = /^backup-(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})$/;
 const HOUR = 3600e3;
@@ -93,24 +94,47 @@ export function pruneBackups(root, keep, skip = new Map()) {
 export const backupKeep = (cfg) => { const n = Math.floor(Number(cfg.backupKeep)); return n >= 1 && n <= 60 ? n : 7; };
 
 // One backup into the app's own backups folder, then the old ones are cleared. Used by the daily job and the "run one now" button.
+const backupArgs = (app) => ({ dataDir: app.cfg.dataDir, root: backupsDir(app.cfg), now: app.now(), needKey: app.cfg.keyInFile === true ? app.cfg.secret : null });
+const noFolder = () => Object.assign(new Error('This copy has no data folder to keep backups in.'), { status: 400 });
+function backupDone(app, made) {
+  const removed = pruneBackups(backupsDir(app.cfg), backupKeep(app.cfg), app._backupReading);
+  app.backupError = null;
+  app.log(`backup taken: ${made.name}, ${made.people} people${removed.length ? `; ${removed.length} older backup(s) removed` : ''}`);
+  return made;
+}
+function backupFailed(app, e) {
+  if (e.status !== 409) { app.backupError = { at: app.now(), message: String(e.message || e).slice(0, 300) }; app.log('backup failed', e.stack || e.message); }
+  throw e;
+}
+
 export function runBackup(app) {
-  const root = backupsDir(app.cfg);
-  if (!app.cfg.dataDir) throw Object.assign(new Error('This copy has no data folder to keep backups in.'), { status: 400 });
+  if (!app.cfg.dataDir) throw noFolder();
   try {
-    const made = takeBackup({ vacuumInto: (file) => app.db.raw.prepare('VACUUM INTO ?').run(file), dataDir: app.cfg.dataDir, root, now: app.now(), needKey: app.cfg.keyInFile === true ? app.cfg.secret : null });
-    const removed = pruneBackups(root, backupKeep(app.cfg), app._backupReading);
-    app.backupError = null;
-    app.log(`backup taken: ${made.name}, ${made.people} people${removed.length ? `; ${removed.length} older backup(s) removed` : ''}`);
-    return made;
-  } catch (e) {
-    if (e.status !== 409) { app.backupError = { at: app.now(), message: String(e.message || e).slice(0, 300) }; app.log('backup failed', e.stack || e.message); }
-    throw e;
-  }
+    return backupDone(app, takeBackup({ vacuumInto: (file) => app.db.raw.prepare('VACUUM INTO ?').run(file), ...backupArgs(app) }));
+  } catch (e) { return backupFailed(app, e); }
+}
+
+// The same backup, taken on a separate thread so the server keeps working while a big database is copied.
+// Only one runs at a time; a second call while one is under way gets the same result.
+export function runBackupInBackground(app) {
+  if (app._backupRunning) return app._backupRunning;
+  if (!app.cfg.dataDir) return Promise.reject(noFolder());
+  const dbFile = app.cfg.dbFile;
+  if (!dbFile || dbFile === ':memory:') return Promise.resolve().then(() => runBackup(app));
+  const p = new Promise((ok, no) => {
+    const w = new Worker(new URL('./backup-worker.js', import.meta.url), { workerData: { dbFile, ...backupArgs(app) } });
+    let settled = false;
+    w.once('message', (m) => { settled = true; if (m.ok) ok(m.made); else no(Object.assign(new Error(m.message), m.status ? { status: m.status } : {})); });
+    w.once('error', (e) => { settled = true; no(e); });
+    w.once('exit', (code) => { if (!settled) no(new Error(`The backup thread stopped (code ${code}).`)); });
+  }).then((made) => backupDone(app, made), (e) => backupFailed(app, e)).finally(() => { app._backupRunning = null; });
+  app._backupRunning = p;
+  return p;
 }
 
 // Called on every worker tick. Looks at most once an hour; takes a backup when the newest one is a day old or there is none.
 // A failure is recorded and tried again at the next hourly look. It never stops the worker.
-export function tickBackup(app) {
+export function tickBackup(app, { background = false } = {}) {
   if (app.cfg.backupDaily !== true || !app.cfg.dataDir) return null;
   const now = app.now();
   if (app._backupLooked !== undefined && now - app._backupLooked < HOUR) return null;
@@ -125,6 +149,8 @@ export function tickBackup(app) {
     }
     const newest = listBackups(root)[0];
     if (newest && now - newest.at < DAY) return null;
+    // The running server copies on a separate thread; runBackupInBackground records its own failures.
+    if (background) { runBackupInBackground(app).catch(() => {}); return null; }
     return runBackup(app);
   } catch (e) {
     // runBackup records its own failures; this covers the folder itself being unreadable.

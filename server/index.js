@@ -276,7 +276,7 @@ export function createApp(cfg, overrides = {}) {
       tickFlows(app);
       await tickSender(app);
       pruneBodies(app);
-      tickBackup(app);
+      tickBackup(app, { background: true });
       tickShopify(app);
     } catch (e) {
       app.log('worker tick failed', e.stack || e.message);

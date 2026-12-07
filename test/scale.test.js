@@ -45,3 +45,22 @@ test('0.7.5: a segment over 20,000 people is worked out in a few queries and mat
     app.db.close(); fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('0.7.5: a big import is saved in batches and gives the same result as one pass', async () => {
+  const { importPeopleInChunks } = await import('../server/csv.js');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oye-imp-'));
+  const cfg = { port: 0, host: '127.0.0.1', publicUrl: 'https://mail.example.test', secret: 'test-secret', isLocal: false, setupToken: 'x', tickMs: 1e9, dbFile: path.join(dataDir, 'mailroom.db'), trustProxy: false, dataDir };
+  const { app } = createApp(cfg, { db: openDb(cfg.dbFile), now: () => Date.UTC(2026, 0, 1), log: () => {} });
+  try {
+    const b = app.db.insert(`INSERT INTO brands(slug, name, from_name, from_email, postal_address, provider, live, public_key, rate_per_min, created_at) VALUES('a','A','A','a@a.test','1 Main St','none',0,'pk',600,0)`);
+    const lines = ['email,first_name,consent'];
+    for (let i = 0; i < 5000; i++) lines.push(`p${i}@x.test,P${i},${i % 10 ? 'yes' : 'unsubscribed'}`);
+    lines.push('p1@x.test,Again,yes', 'not-an-email,X,yes');
+    let yielded = 0; const timer = setInterval(() => yielded++, 0);
+    const r = await importPeopleInChunks(app, b, lines.join('\n'), { consent: false }, 1000);
+    clearInterval(timer);
+    assert.equal(r.created, 5000); assert.equal(r.duplicates, 1); assert.equal(r.invalid, 1); assert.equal(r.unsubscribed_kept, 500);
+    assert.equal(app.db.get(`SELECT COUNT(*) AS n FROM profiles WHERE brand_id = ? AND status = 'subscribed'`, b).n, 4500);
+    assert.ok(yielded > 0, 'other work got a turn between batches');
+  } finally { app.db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); }
+});

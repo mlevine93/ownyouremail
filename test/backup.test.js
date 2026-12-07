@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -118,12 +118,14 @@ test('a failed backup keeps every older one, is recorded, and does not stop the 
   try {
     const first = tickBackup(t.app).name;
     t.advance(24 * HOUR);
-    const real = t.app.db.raw;
-    t.app.db.raw = { prepare: () => ({ run: () => { throw new Error('disk is full'); } }) };
+    // The running server copies on its own thread, so the failure is made there: a key file that does not match.
+    t.app.cfg.keyInFile = true; t.app.cfg.secret = 'a different key';
     await t.inst.tick();
-    t.app.db.raw = real;
+    assert.ok(t.app._backupRunning, 'the tick started a copy on its own thread');
+    await t.app._backupRunning.catch(() => {});
+    t.app.cfg.keyInFile = false; t.app.cfg.secret = 'test-secret';
     assert.deepEqual(t.names(), [first], 'the old backup is still there');
-    assert.match(t.app.backupError.message, /disk is full/);
+    assert.match(t.app.backupError.message, /secret\.key is missing or was changed/);
     assert.equal(fs.readdirSync(backupsDir(t.cfg)).filter((n) => n.endsWith('.partial')).length, 0, 'the half-written copy is cleared away');
     assert.ok(!t.logs.some((l) => l.startsWith('worker tick failed')), 'the worker carried on');
     assert.ok(t.app.lastTick, 'the tick ran');

@@ -60,6 +60,23 @@ export function previewImport(csv) {
 // options: { list_id, consent: bool (these people opted in), consent_source, mapping: ['email','first_name','prop','skip',...], trigger_flows }
 // A consent column in the file wins per row: subscribed stays subscribed, unsubscribed stays unsubscribed.
 export function importPeople(app, brandId, csv, options = {}) {
+  const job = prepareImport(app, brandId, csv, options);
+  app.db.tx(() => { for (let r = 1; r < job.rows.length; r++) job.row(r); });
+  return job.result;
+}
+
+// The same import, saved 2,000 rows at a time with a pause between, so a big file never holds up sending or
+// other pages. Every row is an upsert, so if it stops partway, running the same file again finishes the job.
+export async function importPeopleInChunks(app, brandId, csv, options = {}, size = 2000) {
+  const job = prepareImport(app, brandId, csv, options);
+  for (let start = 1; start < job.rows.length; start += size) {
+    app.db.tx(() => { for (let r = start; r < Math.min(start + size, job.rows.length); r++) job.row(r); });
+    if (start + size < job.rows.length) await new Promise((ok) => setImmediate(ok));
+  }
+  return job.result;
+}
+
+function prepareImport(app, brandId, csv, options) {
   const rows = parseCsv(csv);
   if (rows.length < 2) throw Object.assign(new Error('That file has no rows under the header line.'), { status: 400 });
   if (rows.length > 200001) throw Object.assign(new Error('Import up to 200,000 people at a time.'), { status: 400 });
@@ -70,11 +87,10 @@ export function importPeople(app, brandId, csv, options = {}) {
   const result = { created: 0, updated: 0, invalid: 0, duplicates: 0, added_to_list: 0, unsubscribed_kept: 0, blocked: 0, bad_phones: 0, invalid_rows: [] };
   const seen = new Set();
   const source = String(options.consent_source || 'import').slice(0, 200);
-  app.db.tx(() => {
-    for (let r = 1; r < rows.length; r++) {
+  const row1 = (r) => {
       const row = rows[r];
       const email = normEmail(row[emailCol]);
-      if (!validEmail(email)) { result.invalid++; if (result.invalid_rows.length < 20) result.invalid_rows.push(r + 1); continue; }
+      if (!validEmail(email)) { result.invalid++; if (result.invalid_rows.length < 20) result.invalid_rows.push(r + 1); return; }
       if (seen.has(email)) {
         // A repeated address is skipped, unless the repeat says it bounced or complained: that always wins.
         const ci = mapping.indexOf('consent');
@@ -89,7 +105,7 @@ export function importPeople(app, brandId, csv, options = {}) {
           if (SMS_STOP.test(sw) && pi >= 0) smsOptOutNumber(app, brandId, normPhone(row[pi], options.country), 'imported');
           if (['subscribed', 'pending'].includes(person?.sms_status)) { if (SMS_STOP.test(sw)) smsUnsubscribe(app, person, 'imported as opted out'); else app.db.run(`UPDATE profiles SET sms_status = 'none', sms_consent_source = '', sms_consent_at = NULL WHERE id = ?`, person.id); }
         }
-        result.duplicates++; continue;
+        result.duplicates++; return;
       }
       seen.add(email);
       const data = { email, props: {} };
@@ -122,9 +138,8 @@ export function importPeople(app, brandId, csv, options = {}) {
       created ? result.created++ : result.updated++;
       if (fileStatus === 'blocked') { suppress(app, brandId, email, 'imported'); result.blocked++; }
       if (options.list_id && addToList(app, brandId, Number(options.list_id), profile.id, { source, trigger: !!options.trigger_flows })) result.added_to_list++;
-    }
-  });
-  return result;
+  };
+  return { rows, result, row: row1 };
 }
 
 // One address per line (or a CSV with an email column): addresses that must never be mailed.
