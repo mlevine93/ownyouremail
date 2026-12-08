@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.7 (2026-12-08)
+
+**Privacy blur**
+- New "Blur private info" switch in the side menu. While it is on, names, email addresses, mobile numbers, message copies and the numbers (subscribers, sends, opens, clicks, list sizes) are blurred, so a screenshot or a shared screen shows no personal details. It stays on in that browser until switched off, and a person's address is kept out of the browser tab's name.
+- It changes only what the screen shows. Exports are not blurred. Search boxes and a person's details show clearly while the cursor is in them, and blur again when it leaves. The brand's own sender name, From address and postal address stay readable, since every email already prints them.
+
+**Look**
+- No more shadows behind boxes, buttons or pop-ups, in the app and on the landing page. Screenshots on the landing page and in the README were retaken.
+
 ## 0.7.6 (2026-12-08)
 
 **No lost mail**

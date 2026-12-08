@@ -1,4 +1,4 @@
-import { h, fill, api, B, state, toast, act, modal, confirmBox, field, input, textarea, select, check, pill, empty, pagehead, pager, num, pct, when, ago, link, copy, icon } from '../ui.js';
+import { pv, h, fill, api, B, state, toast, act, modal, confirmBox, field, input, textarea, select, check, pill, empty, pagehead, pager, num, pct, when, ago, link, copy, icon } from '../ui.js';
 import { avatar, newBrandDialog, rerender } from '../app.js';
 
 const stat = (value, label, sub) => h('div', { class: 'card stat' }, h('b', {}, value), h('span', {}, label), sub ? h('small', { class: 'muted' }, sub) : null);
@@ -28,7 +28,7 @@ export async function homePage() {
   for (let i = 29; i >= 0; i--) days.push(byDay[d.today - i] || { sent: 0, dry: 0 });
   const max = Math.max(1, ...days.map((x) => (x.sent || 0) + (x.dry || 0)));
   return h('div', { class: 'stack' },
-    pagehead(b.name, (todo.length ? `${doneCount} of ${steps.length} setup steps done.` : 'The last 30 days.') + (b.managed_usage?.limit ? ` ${num(b.managed_usage.sent)} of ${num(b.managed_usage.limit)} emails this month.` : ''),
+    pagehead(b.name, [todo.length ? `${doneCount} of ${steps.length} setup steps done.` : 'The last 30 days.', b.managed_usage?.limit ? pv(` ${num(b.managed_usage.sent)} of ${num(b.managed_usage.limit)} emails this month.`) : null],
       todo.length ? null : h('a', { class: 'btn', href: link('flows') }, icon('flow'), 'Automations'), todo.length ? null : h('a', { class: 'btn primary', href: link('campaigns') }, icon('send'), 'New campaign')),
     todo.length ? h('section', { class: 'next', 'aria-label': 'What to do next' },
       h('span', { class: 'eyebrow' }, `Level ${steps.indexOf(todo[0]) + 1} of ${steps.length}`),
@@ -52,12 +52,12 @@ export async function homePage() {
           return h('div', { class: n ? (x.sent ? '' : 'dry') : 'zero', style: { height: Math.max(2, (100 * n) / max) + '%' }, title: `${n} emails` });
         })) : h('p', { class: 'muted' }, 'Nothing has gone out yet.'),
         h('div', { class: 'row', style: { marginTop: '12px', fontSize: '13px' } },
-          h('span', { class: 'muted' }, `${num(d.counts.live_flows)} automation${d.counts.live_flows === 1 ? '' : 's'} on · ${num(d.counts.active_runs)} people part-way through · ${num(m.queued)} waiting to send`),
-          m.failed ? h('a', { href: link('outbox'), class: 'pill bad' }, `${num(m.failed)} failed`) : null,
-          d.unsubscribed ? h('span', { class: 'pill warn' }, `${num(d.unsubscribed)} unsubscribed`) : null)),
+          h('span', { class: 'muted pv' }, `${num(d.counts.live_flows)} automation${d.counts.live_flows === 1 ? '' : 's'} on · ${num(d.counts.active_runs)} people part-way through · ${num(m.queued)} waiting to send`),
+          m.failed ? h('a', { href: link('outbox'), class: 'pill bad' }, pv(`${num(m.failed)} failed`)) : null,
+          d.unsubscribed ? h('span', { class: 'pill warn pv' }, `${num(d.unsubscribed)} unsubscribed`) : null)),
       h('div', { class: 'card' }, h('h2', {}, 'Latest activity'),
         d.recent.length ? h('ul', { class: 'plain timeline' }, d.recent.map((e) => h('li', {}, h('span', { class: 'ic' }, '•'),
-          h('span', {}, h('a', { href: link('people/' + e.profile_id) }, e.email), ' ', e.name, e.value != null ? ` ($${Number(e.value).toFixed(2)})` : ''), h('time', {}, ago(e.ts)))))
+          h('span', {}, h('a', { href: link('people/' + e.profile_id) }, pv(e.email)), ' ', pv(e.name, e.value != null ? ` ($${Number(e.value).toFixed(2)})` : '')), h('time', {}, ago(e.ts)))))
           : h('p', { class: 'muted' }, 'When people sign up, open emails or buy, it shows here.'))));
 }
 
@@ -97,7 +97,7 @@ export async function brandsPage() {
         h('div', { class: 'stat' }, h('b', { style: { fontSize: '20px' } }, num(b.stats.subscribed)), h('span', {}, 'subscribers')),
         h('div', { class: 'stat' }, h('b', { style: { fontSize: '20px' } }, num(b.stats.sent + b.stats.dry)), h('span', {}, 'emails, 30 days')),
         h('div', { class: 'stat' }, h('b', { style: { fontSize: '20px' } }, num(b.stats.live_flows)), h('span', {}, 'automations on'))),
-      b.stats.failed ? h('div', { class: 'note bad' }, `${num(b.stats.failed)} email${b.stats.failed === 1 ? '' : 's'} failed in the last 30 days.`) : null))));
+      b.stats.failed ? h('div', { class: 'note bad' }, pv(`${num(b.stats.failed)} email${b.stats.failed === 1 ? '' : 's'} failed in the last 30 days.`)) : null))));
 }
 
 export function showMessage(id) {
@@ -106,18 +106,20 @@ export function showMessage(id) {
     const m = d.message;
     const isText = m.channel === 'sms';
     const frame = isText ? h('div', { class: 'sms-phone', style: { margin: '0 auto' } }, h('div', { class: 'sms-bubble' }, m.text || 'This text has not been written out yet. It is built at the moment it sends.')) : h('iframe', { sandbox: '', title: 'Email', srcdoc: m.html || '<p style="font-family:sans-serif;color:#666;padding:20px">This email has not been written out yet. It is built at the moment it sends.</p>', style: { width: '100%', height: '520px', border: '1px solid var(--line)', borderRadius: '10px' } });
+    frame.classList.add('pv'); // a copy of one person's message
     const box = modal({
       title: isText ? 'Text message' : m.subject || '(not built yet)', size: 'wide',
       body: h('div', { class: 'stack' },
-        h('dl', { class: 'kv' }, h('dt', {}, 'To'), h('dd', {}, isText ? m.to_phone || m.to_email : m.to_email), h('dt', {}, 'Status'), h('dd', {}, pill(m.status), m.reason ? ' ' + m.reason : ''),
+        h('dl', { class: 'kv' }, h('dt', {}, 'To'), h('dd', {}, pv(isText ? m.to_phone || m.to_email : m.to_email)), h('dt', {}, 'Status'), h('dd', {}, pill(m.status), m.reason ? pv(' ' + m.reason) : ''),
           h('dt', {}, m.status === 'queued' ? 'Sends' : 'When'), h('dd', {}, when(m.status === 'queued' ? m.send_after : m.sent_at || m.created_at)),
           isText ? [h('dt', {}, 'Delivered'), h('dd', {}, d.events.some((e) => e.type === 'delivered') ? 'Yes, the carrier confirmed it' : m.status === 'sent' ? 'Handed to the carrier; no confirmation yet' : '–')]
-            : [h('dt', {}, 'Opened'), h('dd', {}, m.opened_at ? `${when(m.opened_at)} (${m.opens}×)` : 'Not yet'), h('dt', {}, 'Clicked'), h('dd', {}, m.clicked_at ? `${when(m.clicked_at)} (${m.clicks}×)` : 'Not yet')]),
-        d.events.filter((e) => e.type === 'click').length ? h('div', { class: 'note' }, 'Clicked: ', [...new Set(d.events.filter((e) => e.type === 'click').map((e) => e.url))].slice(0, 5).join(', ')) : null,
+            : [h('dt', {}, 'Opened'), h('dd', { class: 'pv' }, m.opened_at ? `${when(m.opened_at)} (${m.opens}×)` : 'Not yet'), h('dt', {}, 'Clicked'), h('dd', { class: 'pv' }, m.clicked_at ? `${when(m.clicked_at)} (${m.clicks}×)` : 'Not yet')]),
+        d.events.filter((e) => e.type === 'click').length ? h('div', { class: 'note' }, 'Clicked: ', pv([...new Set(d.events.filter((e) => e.type === 'click').map((e) => e.url))].slice(0, 5).join(', '))) : null,
         frame),
       actions: [m.status === 'queued' ? h('button', { class: 'btn danger', onclick: act(async () => { await api('POST', B(`/messages/${id}/cancel`), {}); box.close(); toast('Cancelled.'); rerender(); }) }, isText ? 'Cancel this text' : 'Cancel this email') : null,
         h('button', { class: 'btn', onclick: () => box.close() }, 'Close')],
     });
+    if (!isText) box.box.querySelector('header h2')?.classList.add('pv'); // the subject can carry a name
   })();
 }
 
@@ -129,9 +131,9 @@ export async function outboxPage() {
     fill(table, d.rows.length ? h('table', {},
       h('thead', {}, h('tr', {}, ['To', 'Message', 'Sent by', 'Status', 'When'].map((x) => h('th', {}, x)))),
       h('tbody', {}, d.rows.map((m) => h('tr', { class: 'click', tabindex: '0', onclick: () => showMessage(m.id), onkeydown: (e) => { if (e.key === 'Enter') showMessage(m.id); } },
-        h('td', {}, m.channel === 'sms' ? m.to_phone || m.to_email : m.to_email), h('td', {}, m.channel === 'sms' ? [h('span', { class: 'pill' }, 'Text'), ' '] : null, m.subject || h('span', { class: 'muted' }, 'Built when it sends')),
+        h('td', {}, pv(m.channel === 'sms' ? m.to_phone || m.to_email : m.to_email)), h('td', {}, m.channel === 'sms' ? [h('span', { class: 'pill' }, 'Text'), ' '] : null, m.subject ? pv(m.subject) : h('span', { class: 'muted' }, 'Built when it sends')),
         h('td', {}, m.kind === 'campaign' ? `Campaign: ${m.campaign_name || 'deleted'}` : m.kind === 'flow' ? `Automation: ${m.flow_name || 'deleted'}` : m.kind === 'confirm' ? 'Sign-up confirmation' : 'Test'),
-        h('td', {}, pill(m.status), m.status === 'failed' || m.status === 'skipped' ? h('small', { style: { display: 'block' } }, m.reason) : null),
+        h('td', {}, pill(m.status), m.status === 'failed' || m.status === 'skipped' ? h('small', { class: 'pv', style: { display: 'block' } }, m.reason) : null),
         h('td', {}, m.status === 'queued' ? `sends ${ago(m.send_after)}` : ago(m.sent_at || m.created_at)))))) : empty('Nothing here yet', 'Every email and text, sent or held in test mode, is listed here with the exact content.'),
     d.rows.length ? pager(d, (p) => { q.page = p; load(); }) : null);
   }

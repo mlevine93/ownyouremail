@@ -1,8 +1,7 @@
 /* Arcade skin: loaded after style.css. Bold indie product look with a 1990s game and desktop flavour:
    square "windows" with thin black outlines, pixel-style labels, chunky press-down buttons, a dotted CRT-style backdrop.
-   Hard black shadows only on things to press or do next: buttons and the "next step" card.
-   Rule kept on purpose: anything rounded has one even radius and one thin even border; boxes with hard
-   shadows are square, so no edge ever curves into a crescent. Remove the <link> to go back to the plain look. */
+   No shadows anywhere: boxes are told apart by their outlines and colours.
+   Rule kept on purpose: anything rounded has one even radius and one thin even border. Remove the <link> to go back to the plain look. */
 :root {
   --ink: #17141f; --ink-2: #3d3850; --ink-3: #5c566e; --line: #17141f; --line-2: #17141f; --field: #17141f;
   --canvas: #fdf6e3; --surface: #ffffff; --sunk: #f4ecd6;
@@ -10,7 +9,6 @@
   --pink: #ff5fa2; --teal: #2ec4b6; --violet: #5b3df5; --violet-ink: #ffffff;
   --good: #11744a; --good-soft: #d6f5e4; --bad: #b42318; --bad-soft: #fde2df;
   --radius: 0px; --radius-s: 0px;
-  --hard: 4px 4px 0 var(--ink); --hard-s: 3px 3px 0 var(--ink);
   --pixel: "Cascadia Mono", ui-monospace, "SFMono-Regular", Consolas, "Courier New", monospace;
   --font: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
@@ -47,37 +45,34 @@ th, .stat span, .node .kind, .block > header b, .menu .lbl { text-transform: upp
 
 /* windows */
 .card, .modal, .next, .auth .card, .node, .block, .preview .frame, .menu {
-  border: 2px solid var(--ink); border-radius: 0; box-shadow: none;
+  border: 2px solid var(--ink); border-radius: 0;
 }
-.next { box-shadow: var(--hard); }
-.modal, .menu { box-shadow: 0 18px 50px rgba(23, 20, 31, .3); }
+.next { border-width: 3px; }
 .brandcard:hover { background: var(--accent-soft); }
 .modal { padding: 0 24px 24px; }
 .modal > header { margin: 0 -24px 18px; padding: 10px 14px 10px 18px; background: var(--violet); color: var(--violet-ink); border-bottom: 2px solid var(--ink); }
 .modal > header h2 { font-size: 18px; letter-spacing: 0; }
-.modal > header .btn { background: var(--surface); color: var(--ink); box-shadow: none; }
+.modal > header .btn { background: var(--surface); color: var(--ink); }
 .modal > footer { margin: 20px -24px -24px; padding: 14px 24px; border-top: 2px solid var(--ink); background: var(--sunk); }
 .scrim { background: rgba(23, 20, 31, .55); }
 
 /* buttons that press down */
-.btn { border: 2px solid var(--ink); box-shadow: var(--hard-s); font-weight: 800; transition: transform .06s, box-shadow .06s; }
+.btn { border: 2px solid var(--ink); font-weight: 800; transition: transform .06s; }
 .btn:hover { background: var(--accent-soft); }
-.btn:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink); }
+.btn:active:not(:disabled) { transform: translate(1px, 2px); }
 .btn.primary { background: var(--accent); }
 .btn.primary:hover { background: var(--accent-hover); }
 .btn.go { background: var(--teal); color: var(--ink); border-color: var(--ink); }
 .btn.go:hover { background: #22a99c; }
 .btn.danger { color: var(--bad); border-color: var(--ink); }
 .btn, .btn.small, .btn.big { border-radius: 0; }
-.btn.small { box-shadow: 2px 2px 0 var(--ink); }
-.btn.small:active:not(:disabled) { transform: translate(2px, 2px); }
-.btn.ghost, .btn.ghost.small { box-shadow: none; border-color: transparent; }
+.btn.ghost, .btn.ghost.small { border-color: transparent; }
 .btn.ghost:hover { border-color: var(--ink); }
-.plus { border: 2px solid var(--ink); border-radius: 0; box-shadow: 2px 2px 0 var(--ink); font-weight: 800; }
+.plus { border: 2px solid var(--ink); border-radius: 0; font-weight: 800; }
 
-/* fields: sunken like an old dialog box */
+/* fields */
 input[type=text], input[type=email], input[type=password], input[type=number], input[type=url], input[type=search], input[type=datetime-local], select, textarea, .rte {
-  border: 2px solid var(--ink); border-radius: 0; box-shadow: inset 2px 2px 0 rgba(23, 20, 31, .12);
+  border: 2px solid var(--ink); border-radius: 0;
 }
 input[type=checkbox], input[type=radio] { accent-color: var(--violet); }
 .rte-bar { border-radius: 0; border-bottom: 2px solid var(--ink); background: var(--sunk); }
@@ -101,11 +96,11 @@ th select { color: var(--ink); }
 .dot { border-radius: 0; border: 2px solid var(--ink); }
 .dot.done { background: var(--teal); border-color: var(--ink); color: var(--ink); }
 .timeline .ic { border-radius: 0; border: 2px solid var(--ink); background: var(--accent-soft); }
-.banner { border: 2px solid var(--ink); border-radius: 0; box-shadow: none; font-weight: 600; }
+.banner { border: 2px solid var(--ink); border-radius: 0; font-weight: 600; }
 .banner.live { background: var(--good-soft); color: var(--ink); border-color: var(--ink); }
 .note { border: 2px solid var(--ink); border-radius: 0; }
 .note.good { color: var(--ink); } .note.bad { color: var(--bad); }
-.toast { border-radius: 0; border: 2px solid var(--ink); box-shadow: 0 10px 30px rgba(23, 20, 31, .3); font-family: var(--pixel); font-size: 14px; }
+.toast { border-radius: 0; border: 2px solid var(--ink); font-family: var(--pixel); font-size: 14px; }
 .toast.bad { background: var(--bad); }
 
 /* tables: a high-score board */
@@ -146,7 +141,7 @@ tr.click:hover td { background: var(--accent-soft); }
 .sms-bubble { border-radius: 16px; }
 
 @media (max-width: 1000px) { .side { border-right: 0; border-bottom: 2px solid var(--ink); } }
-@media (max-width: 640px) { h1 { font-size: 28px; } .next { box-shadow: var(--hard-s); } .nav a[aria-current="page"]::after { content: none; } .nav details.more > summary { font-size: 13px; } }
+@media (max-width: 640px) { h1 { font-size: 28px; } .nav a[aria-current="page"]::after { content: none; } .nav details.more > summary { font-size: 13px; } }
 @media (prefers-reduced-motion: reduce) {
   .nav a[aria-current="page"]::after { animation: none; }
   .btn:active:not(:disabled) { transform: none; }

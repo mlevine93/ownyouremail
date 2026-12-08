@@ -30,6 +30,7 @@ const ICONS = {
   form: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
   cog: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.3l2-1.5-2-3.4-2.3 1a7 7 0 00-2.2-1.3L14 3h-4l-.4 2.5a7 7 0 00-2.2 1.3l-2.3-1-2 3.4 2 1.5a7 7 0 000 2.6l-2 1.5 2 3.4 2.3-1a7 7 0 002.2 1.3L10 21h4l.4-2.5a7 7 0 002.2-1.3l2.3 1 2-3.4-2-1.5c.07-.42.1-.86.1-1.3z',
   up: 'M12 19V5M5 12l7-7 7 7', down: 'M12 5v14M5 12l7 7 7-7', x: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1', chev: 'M7 10l5 5 5-5', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
 };
 export function icon(name) {
@@ -62,6 +63,17 @@ export async function api(method, path, body) {
   if (!res.ok) throw new Error(data?.error || (res.status >= 500 ? 'That did not work, and nothing was changed. Try again in a moment; if it keeps happening, restart the app and check its log.' : `Something went wrong (${res.status}).`));
   return data;
 }
+// Privacy blur: one switch (side menu) that blurs people's details and the numbers, for screenshots and screen shares.
+// It only changes how this browser draws the page: the data is still on the page, and exports are not touched.
+// Anything wrapped in pv() is blurred while the switch is on; the choice is kept in this browser until switched off.
+export const pv = (...kids) => h('span', { class: 'pv' }, ...kids);
+export const blurOn = () => document.documentElement.classList.contains('blur-on');
+export function setBlur(on) {
+  document.documentElement.classList.toggle('blur-on', !!on);
+  try { localStorage.setItem('mailroom.blur', on ? '1' : '0'); } catch { /* private window: lasts until the tab closes */ }
+}
+try { if (localStorage.getItem('mailroom.blur') === '1') document.documentElement.classList.add('blur-on'); } catch { /* no storage */ }
+
 export const B = (path = '') => `/api/admin/b/${state.brand.id}${path}`;
 
 export function toast(message, bad = false) {
@@ -85,7 +97,7 @@ export const act = (fn) => async (e) => {
   try { await fn(e); before.forEach((x) => x.remove()); } catch (err) { toast(err.message, true); } finally { clearTimeout(slow); if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); btn.classList.remove('busy'); } }
 };
 
-export function modal({ title, body, actions = [], size = '', onClose }) {
+export function modal({ title, body, actions = [], size = '', onClose, priv = false }) {
   const last = document.activeElement;
   const app = document.getElementById('app');
   let touched = false;
@@ -117,7 +129,7 @@ export function modal({ title, body, actions = [], size = '', onClose }) {
     else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
   };
   const box = h('div', { class: 'modal ' + size, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
-    h('header', {}, h('h2', {}, title), h('button', { class: 'btn ghost small', 'aria-label': 'Close', onclick: () => tryClose() }, icon('x'))),
+    h('header', {}, h('h2', { class: priv ? 'pv' : null }, title), h('button', { class: 'btn ghost small', 'aria-label': 'Close', onclick: () => tryClose() }, icon('x'))),
     body,
     actions.length ? h('footer', {}, actions) : null);
   box.addEventListener('input', () => { touched = true; });
@@ -128,15 +140,18 @@ export function modal({ title, body, actions = [], size = '', onClose }) {
   scrim._close = close; scrim._dirty = () => touched;
   document.body.append(scrim);
   document.addEventListener('keydown', onKey);
-  (box.querySelector('input, textarea, select') || box.querySelector('button.primary') || box.querySelector('button'))?.focus();
+  // With the privacy blur on, a box holding someone's details is not focused for them: focus would show it.
+  const first = box.querySelector('input, textarea, select');
+  ((first && !(blurOn() && first.classList.contains('pvi')) ? first : null) || box.querySelector('button.primary') || box.querySelector('button'))?.focus();
   return { close, box };
 }
 
-export function confirmBox(title, text, { label = 'Confirm', danger = false, go = false } = {}) {
+// priv blurs the text and privTitle the heading while the privacy blur is on, for boxes that name a person.
+export function confirmBox(title, text, { label = 'Confirm', danger = false, go = false, priv = false, privTitle = false } = {}) {
   return new Promise((resolve) => {
     let done = false;
     const m = modal({
-      title, body: typeof text === 'string' ? h('p', {}, text) : text, onClose: () => { if (!done) resolve(false); },
+      title, priv: privTitle, body: typeof text === 'string' ? h('p', { class: priv ? 'pv' : null }, text) : text, onClose: () => { if (!done) resolve(false); },
       actions: [h('button', { class: 'btn', onclick: () => m.close() }, 'Cancel'),
         h('button', { class: 'btn ' + (danger ? 'danger' : go ? 'go' : 'primary'), onclick: () => { done = true; m.close(); resolve(true); } }, label)],
     });
@@ -215,7 +230,7 @@ export const link = (path) => `#/b/${state.brand.id}/${path}`;
 
 export function pager(data, onPage) {
   const pages = Math.max(1, Math.ceil(data.total / data.size));
-  return h('div', { class: 'pager' }, `${num(data.total)} total`,
+  return h('div', { class: 'pager' }, pv(num(data.total)), ' total',
     pages > 1 ? [h('button', { class: 'btn small', disabled: data.page <= 1, onclick: () => onPage(data.page - 1) }, 'Previous'), `Page ${data.page} of ${pages}`,
       h('button', { class: 'btn small', disabled: data.page >= pages, onclick: () => onPage(data.page + 1) }, 'Next')] : null);
 }

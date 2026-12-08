@@ -1,4 +1,4 @@
-import { h, api, state, toast, act, modal, menu, field, input, icon, go, isDirty, setDirty, num, confirmBox } from './ui.js';
+import { h, api, state, toast, act, modal, menu, field, input, icon, go, isDirty, setDirty, num, confirmBox, pv, blurOn, setBlur } from './ui.js';
 import { homePage, brandsPage, outboxPage, formsPage } from './pages/main.js';
 import { peoplePage, profilePage, audiencesPage } from './pages/people.js';
 import { campaignsPage, campaignPage, emailsPage, emailPage, flowsPage, flowPage } from './pages/sending.js';
@@ -68,7 +68,9 @@ function shell(section, content) {
     h('div', { class: 'foot' },
       h('a', { class: 'btn ghost small', href: '#/brands' }, icon('grid'), 'All brands'),
       state.role === 'owner' ? h('a', { class: 'btn ghost small', href: '#/logins', 'aria-current': section === 'logins' ? 'page' : null }, icon('people'), 'Logins') : null,
-      h('small', { class: 'muted', style: { padding: '4px 10px' } }, state.name || state.email),
+      h('button', { class: 'btn ghost small blurswitch', type: 'button', 'aria-pressed': String(blurOn()), title: 'Blurs names, email addresses and numbers on this screen, so you can take a screenshot or share your screen. Stays on until you switch it off.',
+        onclick: (e) => { setBlur(!blurOn()); e.currentTarget.setAttribute('aria-pressed', String(blurOn())); e.currentTarget.lastChild.textContent = blurOn() ? 'Blur is on' : 'Blur private info'; setTitle(); } }, icon('eye'), h('span', {}, blurOn() ? 'Blur is on' : 'Blur private info')),
+      h('small', { class: 'muted', style: { padding: '4px 10px' } }, pv(state.name || state.email)),
       h('button', { class: 'btn ghost small', onclick: act(async () => { await api('POST', '/api/logout', {}); location.reload(); }) }, 'Sign out')));
   const banner = !b ? null : b.live
     ? h('div', { class: 'banner live' }, h('span', { class: 'grow' }, h('b', {}, 'Live. '), `Approved campaigns and automations that are on send real messages${b.from_email ? ' from ' + b.from_email : ''}.`))
@@ -97,11 +99,16 @@ let seq = 0;
 export const noteAddress = () => { current = shown = location.hash; };
 // After moving to a different page: start at the top, name the tab, and put keyboard focus on the new content.
 // A refresh of the same page (after a save, say) leaves scroll and focus alone.
+// The browser tab's name. With the privacy blur on, a heading that is someone's address stays out of it.
+function setTitle() {
+  const h1 = document.querySelector('#main h1');
+  const title = (h1 && !(blurOn() && h1.querySelector('.pv')) ? h1.textContent : '') || document.querySelector('#main input[aria-label$=" name"]')?.value || '';
+  document.title = [...new Set([title, state.brand?.name, 'Own Your Email'].filter(Boolean))].join(' · ');
+}
 function landed() {
   shown = location.hash;
   scrollTo(0, 0);
-  const title = document.querySelector('#main h1')?.textContent || document.querySelector('#main input[aria-label$=" name"]')?.value || '';
-  document.title = [...new Set([title, state.brand?.name, 'Own Your Email'].filter(Boolean))].join(' · ');
+  setTitle();
   document.getElementById('main')?.focus({ preventScroll: true });
 }
 async function route() {

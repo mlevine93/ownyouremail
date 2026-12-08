@@ -1,4 +1,4 @@
-import { h, fill, api, B, state, toast, act, modal, confirmBox, field, input, textarea, select, check, pill, num, when, day, copy, icon, go, setDirty } from '../ui.js';
+import { pv as hide, h, fill, api, B, state, toast, act, modal, confirmBox, field, input, textarea, select, check, pill, num, when, day, copy, icon, go, setDirty } from '../ui.js';
 import { loadBrands, rerender, noteAddress } from '../app.js';
 import { FONTS } from '../richtext.js';
 import { richEditor, loadSignatures, forgetSignatures, uploadButton } from '../components.js';
@@ -103,7 +103,7 @@ export async function settingsPage(args = []) {
         mState.paused ? h('div', { class: 'note bad' }, mState.paused) : null,
         h('p', { class: 'muted', style: { margin: 0 } }, 'Your emails go out from this address with your business name on them. There is nothing to set up.'),
         h('p', { style: { margin: 0 } }, mState.reply_to ? ['Replies go to ', h('b', {}, mState.reply_to), '. Change it under Brand.'] : h('b', {}, 'Add the address where replies should go under Brand (your own email is fine).')),
-        h('small', { class: 'muted' }, `${num(mState.sent_this_month || 0)} of ${limit} emails this month.`),
+        h('small', { class: 'muted' }, hide(`${num(mState.sent_this_month || 0)} of ${limit} emails this month.`)),
         state.role === 'owner' && mState.paused ? h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: act(async () => {
           await api('POST', B('/managed-shared/resume'), {}); mState = null; toast('Sending resumed.'); await loadBrands(); redraw();
         }) }, 'Resume sending (owner)')) : null,
@@ -371,10 +371,10 @@ await fetch("${base}/api/v1/identify", {
       h('details', {}, h('summary', { style: { cursor: 'pointer', fontWeight: 600, fontSize: '14px' } }, 'Show example code'), h('pre', { class: 'snip' }, snippet)))),
     panel('account',
       h('div', { class: 'card stack' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Never email these'), h('button', { class: 'btn small', onclick: supImport }, 'Add addresses')),
-        h('p', { class: 'muted', style: { margin: 0 } }, `${num(sup.total)} blocked address${sup.total === 1 ? '' : 'es'}. Hard bounces and spam reports land here on their own.`),
-        sup.rows.length ? h('ul', { class: 'plain', style: { fontSize: '14px', maxHeight: '180px', overflowY: 'auto' } }, sup.rows.slice(0, 50).map((s) => h('li', { class: 'row', style: { padding: '3px 0' } }, h('span', { class: 'grow' }, s.email), h('small', {}, `${s.reason} · ${day(s.ts)}`)))) : null),
+        h('p', { class: 'muted', style: { margin: 0 } }, hide(num(sup.total)), ` blocked address${sup.total === 1 ? '' : 'es'}. Hard bounces and spam reports land here on their own.`),
+        sup.rows.length ? h('ul', { class: 'plain', style: { fontSize: '14px', maxHeight: '180px', overflowY: 'auto' } }, sup.rows.slice(0, 50).map((s) => h('li', { class: 'row', style: { padding: '3px 0' } }, h('span', { class: 'grow' }, hide(s.email)), h('small', {}, `${s.reason} · ${day(s.ts)}`)))) : null),
       h('div', { class: 'card stack' }, h('h2', {}, 'Account and danger zone'),
-        h('div', { class: 'row' }, h('span', { class: 'grow' }, `Signed in as ${state.email}`), h('button', { class: 'btn small', onclick: changePassword }, 'Change password')),
+        h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Signed in as ', hide(state.email)), h('button', { class: 'btn small', onclick: changePassword }, 'Change password')),
         h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Copy this brand\'s setup to another install (no people, no keys)'), h('a', { class: 'btn small', href: B('/export') }, 'Download')),
         state.role !== 'owner' ? null : h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Delete this brand and all of its data'), h('button', { class: 'btn small danger', onclick: removeBrand }, 'Delete brand…')))));
 }
@@ -389,7 +389,7 @@ function shopifyCard(d, redraw) {
     const syncLine = s.running ? `Bringing in your customers: ${num(s.done)} so far.` : s.error ? `The import stopped: ${s.error}` : s.finished_at ? `Import finished ${when(s.finished_at)}.` : 'The import starts in a moment.';
     return h('div', { class: 'card stack' },
       h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Shopify'), pill('live', 'Connected')),
-      h('p', { style: { margin: 0 } }, h('b', {}, st.shop), ` · ${num(st.people)} ${st.people === 1 ? 'person' : 'people'} on the Shopify customers list`),
+      h('p', { style: { margin: 0 } }, h('b', {}, st.shop), hide(` · ${num(st.people)} ${st.people === 1 ? 'person' : 'people'} on the Shopify customers list`)),
       h('p', { class: 'muted', style: { margin: 0 } }, 'New customers, orders and checkouts arrive on their own. Orders show up as "Placed Order" and carts as "Started Checkout", ready for the Abandoned checkout, Thank you and Win-back automations. Existing customers are brought in without starting any automation.'),
       h('p', { style: { margin: 0 } }, syncLine, ' ', `Last update from Shopify: ${st.last_event_at ? when(st.last_event_at) : 'none yet'}.`),
       st.error ? h('p', { class: 'note bad', style: { margin: 0 } }, st.error) : null,

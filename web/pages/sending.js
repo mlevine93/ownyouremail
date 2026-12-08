@@ -1,4 +1,4 @@
-import { h, fill, api, B, state, toast, act, modal, menu, confirmBox, field, input, select, check, pill, empty, pagehead, num, pct, when, ago, link, go, icon, setDirty, count, people } from '../ui.js';
+import { pv, h, fill, api, B, state, toast, act, modal, menu, confirmBox, field, input, select, check, pill, empty, pagehead, num, pct, when, ago, link, go, icon, setDirty, count, people } from '../ui.js';
 import { emailEditor, smsEditor, rulesBuilder } from '../components.js';
 import { rerender } from '../app.js';
 
@@ -53,7 +53,7 @@ export async function campaignsPage() {
         const s = c.stats; const out = (s.sent || 0) + (s.dry || 0);
         return h('tr', { class: 'click', tabindex: '0', onclick: () => go(`/b/${state.brand.id}/campaigns/${c.id}`), onkeydown: (e) => { if (e.key === 'Enter') go(`/b/${state.brand.id}/campaigns/${c.id}`); } },
           h('td', {}, h('b', {}, c.name), h('small', { style: { display: 'block' } }, c.channel === 'sms' ? 'Text: ' + (c.sms_body || 'not written yet').slice(0, 70) : c.subject || 'No subject yet')), h('td', {}, pill(c.status, c.status === 'sent' && !s.sent && s.dry ? 'Test run done' : null)),
-          h('td', { class: 'num' }, s.total ? num(out) : '–'), h('td', { class: 'num' }, c.channel !== 'sms' && s.sent ? pct(s.opened, s.sent) : '–'), h('td', { class: 'num' }, c.channel !== 'sms' && s.sent ? pct(s.clicked, s.sent) : '–'),
+          h('td', { class: 'num' }, pv(s.total ? num(out) : '–')), h('td', { class: 'num' }, pv(c.channel !== 'sms' && s.sent ? pct(s.opened, s.sent) : '–')), h('td', { class: 'num' }, pv(c.channel !== 'sms' && s.sent ? pct(s.clicked, s.sent) : '–')),
           h('td', {}, c.status === 'scheduled' ? `sends ${ago(c.scheduled_at)}` : c.started_at ? ago(c.started_at) : `edited ${ago(c.updated_at)}`));
       })))) : h('div', { class: 'card' }, empty('No campaigns yet', 'Write an email, pick who gets it, review, approve.', null)));
 }
@@ -82,17 +82,17 @@ export async function campaignPage(id) {
       h('button', { class: 'btn', onclick: act(async () => { const r = await api('POST', B(`/campaigns/${id}/duplicate`), {}); go(`/b/${b.id}/campaigns/${r.id}`); }) }, 'Duplicate'),
       ['sent', 'cancelled'].includes(c.status) ? h('button', { class: 'btn danger', onclick: act(async () => { if (await confirmBox('Delete this campaign?', 'Its numbers go with it. The messages themselves stay in the Outbox.', { label: 'Delete', danger: true })) { await api('DELETE', B('/campaigns/' + id)); go(`/b/${b.id}/campaigns`); } }) }, 'Delete') : null)),
     c.status === 'scheduled' ? h('div', { class: 'note' }, `Approved. It starts ${when(c.scheduled_at)}.`) : null,
-    c.status === 'paused' ? h('div', { class: 'note bad', role: 'alert' }, h('b', {}, 'This campaign stopped itself. '), c.paused_reason.replace(/^[A-Za-z ]+ paused: /, ''), ` The ${num(s.queued)} not yet sent are waiting. `,
+    c.status === 'paused' ? h('div', { class: 'note bad', role: 'alert' }, h('b', {}, 'This campaign stopped itself. '), c.paused_reason.replace(/^[A-Za-z ]+ paused: /, ''), ' The ', pv(num(s.queued)), ' not yet sent are waiting. ',
       h('div', { class: 'row', style: { marginTop: '8px' } },
         h('button', { class: 'btn small', onclick: act(async () => { if (await confirmBox('Send to the rest?', `The ${num(s.queued)} people still waiting get this email. If bounces or spam reports stay this high, it stops again.`, { label: 'Resume' })) { await api('POST', B(`/campaigns/${id}/resume`), {}); rerender(); } }) }, 'Resume'),
         h('button', { class: 'btn small danger', onclick: act(async () => { if (await confirmBox('Cancel the rest?', `Emails already sent stay sent. The ${num(s.queued)} still waiting are cancelled.`, { label: 'Cancel the rest', danger: true })) { await api('POST', B(`/campaigns/${id}/cancel`), {}); rerender(); } }) }, 'Cancel the rest'))) : null,
     d.paused && c.status === 'sending' ? h('div', { class: 'note bad', role: 'alert' }, h('b', {}, 'Sending is paused. '), `Your sending service refused the last message: ${d.paused.reason} Nobody was skipped. It tries again ${ago(d.paused.until)}; fix the problem in Settings to get going sooner.`) : null,
-    s.failed && !['cancelled', 'paused'].includes(c.status) ? h('div', { class: 'note warn' }, `${count(s.failed, 'message')} failed. `, h('a', { href: link('outbox') }, 'See why in the Outbox'), '. ',
+    s.failed && !['cancelled', 'paused'].includes(c.status) ? h('div', { class: 'note warn' }, pv(count(s.failed, 'message')), ' failed. ', h('a', { href: link('outbox') }, 'See why in the Outbox'), '. ',
       h('button', { class: 'btn small', onclick: act(async () => { const r = await api('POST', B(`/campaigns/${id}/retry-failed`), {}); toast(r.retried ? `Trying ${count(r.retried, 'message')} again.` : 'Nothing can be retried safely: these may already have arrived.'); rerender(); }) }, 'Try the failed ones again')) : null,
-    !s.sent && s.dry ? h('div', { class: 'note warn' }, `This was a practice run. ${count(s.dry, what)} went to the Outbox and nobody was contacted. `, h('a', { href: link('outbox') }, 'Read them in the Outbox'), '. When you are happy, press "Send this for real".') : null,
+    !s.sent && s.dry ? h('div', { class: 'note warn' }, 'This was a practice run. ', pv(count(s.dry, what)), ' went to the Outbox and nobody was contacted. ', h('a', { href: link('outbox') }, 'Read them in the Outbox'), '. When you are happy, press "Send this for real".') : null,
     h('div', { class: 'grid ' + (sms ? 'cols-2' : 'cols-4') },
-      h('div', { class: 'card stat' }, h('b', {}, num(out)), h('span', {}, s.sent ? 'Sent' : 'Written out')), sms ? null : h('div', { class: 'card stat' }, h('b', {}, pct(s.opened, s.sent)), h('span', {}, `Opened (${num(s.opened)})`)),
-      sms ? null : h('div', { class: 'card stat' }, h('b', {}, pct(s.clicked, s.sent)), h('span', {}, `Clicked (${num(s.clicked)})`)),
+      h('div', { class: 'card stat' }, h('b', {}, num(out)), h('span', {}, s.sent ? 'Sent' : 'Written out')), sms ? null : h('div', { class: 'card stat' }, h('b', {}, pct(s.opened, s.sent)), h('span', {}, 'Opened (', pv(num(s.opened)), ')')),
+      sms ? null : h('div', { class: 'card stat' }, h('b', {}, pct(s.clicked, s.sent)), h('span', {}, 'Clicked (', pv(num(s.clicked)), ')')),
       h('div', { class: 'card stat' }, h('b', {}, num((s.queued || 0))), h('span', {}, 'Still waiting'), (s.failed || s.skipped) ? h('small', {}, `${num(s.failed)} failed · ${num(s.skipped)} skipped`) : null)),
     h('div', { class: 'card flush' }, frame));
   }
@@ -111,11 +111,11 @@ export async function campaignPage(id) {
     return (other ? ` ${num(other)} more are in this audience but ${sms ? 'have not agreed to texts or have no mobile number' : 'are not subscribed'}, so they are left out.` : '')
       + (quiet ? ` ${num(quiet)} who never open ${quiet === 1 ? 'is' : 'are'} left out.` : '');
   };
-  const countEl = h('div', { class: 'note' }, `${people(d.audience.eligible)} would get this.` + leftOut(d.audience));
+  const countEl = h('div', { class: 'note' }, pv(`${people(d.audience.eligible)} would get this.` + leftOut(d.audience)));
   let t;
-  const recount = () => { clearTimeout(t); t = setTimeout(async () => { try { await save(); const r = await api('GET', B('/campaigns/' + id)); countEl.textContent = `${people(r.audience.eligible)} would get this.` + leftOut(r.audience); } catch (e) { countEl.textContent = e.message; } }, 300); };
+  const recount = () => { clearTimeout(t); t = setTimeout(async () => { try { await save(); const r = await api('GET', B('/campaigns/' + id)); countEl.replaceChildren(pv(`${people(r.audience.eligible)} would get this.` + leftOut(r.audience))); } catch (e) { countEl.textContent = e.message; } }, 300); };
   const toggle = (key, idv) => (on) => { aud[key] = on ? [...new Set([...aud[key], idv])] : aud[key].filter((x) => x !== idv); recount(); };
-  const group = (title, key, items) => (items.length ? h('div', { class: 'stack', style: { gap: '6px' } }, h('h3', {}, title), items.map((x) => check(x.name + (x.subscribed != null ? (sms ? ` (${num(x.sms_subscribed)} agreed to texts)` : ` (${num(x.subscribed)} subscribed)`) : ''), aud[key].includes(x.id), toggle(key, x.id)))) : null);
+  const group = (title, key, items) => (items.length ? h('div', { class: 'stack', style: { gap: '6px' } }, h('h3', {}, title), items.map((x) => check([x.name, x.subscribed != null ? pv(sms ? ` (${num(x.sms_subscribed)} agreed to texts)` : ` (${num(x.subscribed)} subscribed)`) : null], aud[key].includes(x.id), toggle(key, x.id)))) : null);
 
   // Specific people: search by name or email and tick the ones to include.
   aud.people = aud.people || [];
@@ -126,11 +126,11 @@ export async function campaignPage(id) {
   const label = (p) => [p.first_name, p.last_name].filter(Boolean).join(' ') ? `${[p.first_name, p.last_name].filter(Boolean).join(' ')} (${p.email})` : p.email;
   const chips = h('div', { class: 'chips' });
   const results = h('div', { class: 'stack', style: { gap: '4px' } });
-  const drawChips = () => fill(chips, ...[...chosen.values()].map((p) => h('span', { class: 'chip' }, label(p),
+  const drawChips = () => fill(chips, ...[...chosen.values()].map((p) => h('span', { class: 'chip' }, pv(label(p)),
     h('button', { type: 'button', class: 'chip-x', 'aria-label': `Remove ${p.email}`, onclick: () => { chosen.delete(p.id); aud.people = [...chosen.keys()]; drawChips(); drawResults(lastRows); recount(); } }, '×'))));
   let lastRows = [];
   const reachable = (p) => (sms ? (p.sms_status === 'subscribed' && !!p.phone ? '' : ' (has not agreed to texts, will be left out)') : (p.status === 'subscribed' ? '' : ` (${p.status}, will be left out)`));
-  const drawResults = (rows) => { lastRows = rows; fill(results, ...rows.map((p) => check(label(p) + reachable(p), chosen.has(p.id),
+  const drawResults = (rows) => { lastRows = rows; fill(results, ...rows.map((p) => check([pv(label(p)), reachable(p)], chosen.has(p.id),
     (on) => {
       if (on && chosen.size >= 500) { toast('Up to 500 people can be picked one by one. For more, use a list or segment.'); drawResults(lastRows); return; }
       if (on) chosen.set(p.id, p); else chosen.delete(p.id); aud.people = [...chosen.keys()]; drawChips(); recount();
@@ -140,7 +140,7 @@ export async function campaignPage(id) {
     if (!q.trim()) return drawResults([]);
     const r = await api('GET', B('/profiles?page=1&q=' + encodeURIComponent(q.trim()))).catch(() => ({ rows: [] }));
     drawResults(r.rows.slice(0, 8));
-  }, 250); }, { type: 'search', placeholder: 'Search by name or email', 'aria-label': 'Search people to add' });
+  }, 250); }, { type: 'search', class: 'pvi', placeholder: 'Search by name or email', 'aria-label': 'Search people to add' });
   const picker = h('div', { class: 'stack', style: { gap: '6px' } }, h('h3', {}, 'Specific people'), search, results, chips);
   drawChips();
 
@@ -205,17 +205,17 @@ export async function campaignPage(id) {
     const label = () => {
       const t = mode === 'later' && at ? new Date(at) : null;
       const whenTxt = t && Number.isFinite(t.getTime()) ? `, starting ${when(t.getTime())}` : '';
-      go2.textContent = (b.live ? `Approve and send to ${num(n)}` : `Approve test run (${num(n)})`) + whenTxt;
+      go2.replaceChildren(...(b.live ? ['Approve and send to ', pv(num(n))] : ['Approve test run (', pv(num(n)), ')']), whenTxt);
     };
     label();
     const m = modal({
       title: 'Review and approve',
       body: h('div', { class: 'stack' },
-        sms ? h('dl', { class: 'kv' }, h('dt', {}, 'Text'), h('dd', { style: { whiteSpace: 'pre-wrap' } }, r.campaign.sms_body || h('b', { style: { color: 'var(--bad)' } }, 'Missing')), h('dt', {}, 'Recipients'), h('dd', {}, `${people(n)} who agreed to texts`))
-          : h('dl', { class: 'kv' }, h('dt', {}, 'Subject'), h('dd', {}, r.campaign.subject || h('b', { style: { color: 'var(--bad)' } }, 'Missing')), h('dt', {}, 'From'), h('dd', {}, `${r.campaign.from_name || b.from_name} <${b.from_email || 'not set'}>`), h('dt', {}, 'Replies go to'), h('dd', {}, r.campaign.reply_to || b.reply_to || b.from_email || 'not set'), h('dt', {}, 'Recipients'), h('dd', {}, people(n))),
-        sms && b.live && b.sms_provider === 'none' ? h('div', { class: 'note warn' }, h('b', {}, 'No texting service is connected, '), `so ${count(n, 'text')} would be written to the Outbox and not sent. Connect one in Settings.`)
-          : b.live ? h('div', { class: 'note good' }, h('b', {}, `This sends a real ${what} to ${people(n)}.`), ' It cannot be unsent.', sms ? ` Texts only go out between ${b.sms_settings.start}:00 and ${b.sms_settings.end}:00 in each person's own time zone, read from their area code (${b.sms_settings.timezone} when the area code does not say); outside that they wait.` : '')
-            : h('div', { class: 'note warn' }, h('b', {}, 'Test mode: '), `nobody is contacted. ${count(n, what)} will be written to the Outbox so you can read ${n === 1 ? 'it' : 'them'}.`),
+        sms ? h('dl', { class: 'kv' }, h('dt', {}, 'Text'), h('dd', { style: { whiteSpace: 'pre-wrap' } }, r.campaign.sms_body || h('b', { style: { color: 'var(--bad)' } }, 'Missing')), h('dt', {}, 'Recipients'), h('dd', {}, pv(`${people(n)} who agreed to texts`)))
+          : h('dl', { class: 'kv' }, h('dt', {}, 'Subject'), h('dd', {}, r.campaign.subject || h('b', { style: { color: 'var(--bad)' } }, 'Missing')), h('dt', {}, 'From'), h('dd', {}, `${r.campaign.from_name || b.from_name} <${b.from_email || 'not set'}>`), h('dt', {}, 'Replies go to'), h('dd', {}, r.campaign.reply_to || b.reply_to || b.from_email || 'not set'), h('dt', {}, 'Recipients'), h('dd', {}, pv(people(n)))),
+        sms && b.live && b.sms_provider === 'none' ? h('div', { class: 'note warn' }, h('b', {}, 'No texting service is connected, '), 'so ', pv(count(n, 'text')), ' would be written to the Outbox and not sent. Connect one in Settings.')
+          : b.live ? h('div', { class: 'note good' }, h('b', {}, `This sends a real ${what} to `, pv(people(n)), '.'), ' It cannot be unsent.', sms ? ` Texts only go out between ${b.sms_settings.start}:00 and ${b.sms_settings.end}:00 in each person's own time zone, read from their area code (${b.sms_settings.timezone} when the area code does not say); outside that they wait.` : '')
+            : h('div', { class: 'note warn' }, h('b', {}, 'Test mode: '), 'nobody is contacted. ', pv(count(n, what)), ` will be written to the Outbox so you can read ${n === 1 ? 'it' : 'them'}.`),
         problems.length ? h('div', { class: 'note bad', role: 'alert' }, h('b', {}, 'Before this can be approved:'), h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, problems.map((p) => h('li', {}, p)))) : null,
         lint.warns.length ? h('div', { class: 'note warn' }, h('b', {}, 'Worth a look before sending:'), h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, lint.warns.map((w) => h('li', {}, w.text))),
           h('small', { style: { display: 'block', marginTop: '6px' } }, 'These do not stop you from sending.')) : null,
@@ -261,7 +261,7 @@ export async function flowsPage() {
       h('tbody', {}, d.flows.map((f) => h('tr', { class: 'click', tabindex: '0', onclick: () => go(`/b/${state.brand.id}/flows/${f.id}`), onkeydown: (e) => { if (e.key === 'Enter') go(`/b/${state.brand.id}/flows/${f.id}`); } },
         h('td', {}, h('b', {}, f.name), h('small', { style: { display: 'block' } }, f.kind === 'transactional' ? 'Order and account email' : 'Marketing email')), h('td', {}, pill(f.status)),
         h('td', {}, f.trigger.type === 'event' ? `"${f.trigger.event || '…'}" happens` : f.trigger.type === 'list_join' ? 'Someone joins a list' : h('span', { class: 'muted' }, 'Not set')),
-        h('td', { class: 'num' }, f.emails), h('td', { class: 'num' }, num(f.stats.active)), h('td', { class: 'num' }, num(f.stats.done)))))))
+        h('td', { class: 'num' }, f.emails), h('td', { class: 'num' }, pv(num(f.stats.active))), h('td', { class: 'num' }, pv(num(f.stats.done))))))))
       : h('div', { class: 'card' }, empty('No automations yet', 'Start with a welcome series, or build your own.', h('button', { class: 'btn primary', onclick: pick }, 'New automation'))));
 }
 
@@ -328,21 +328,21 @@ export async function flowPage(id) {
       return h('div', { class: 'node delay' }, h('header', {}, h('span', { class: 'kind' }, 'Wait'), h('div', { class: 'grow rowin' },
         input(s.amount, (x) => { s.amount = Math.max(0, Number(x) || 0); }, { type: 'number', min: 0, 'aria-label': 'How long' }),
         select([['minutes', 'minutes'], ['hours', 'hours'], ['days', 'days'], ['weeks', 'weeks']], s.unit, (x) => { s.unit = x; }, { 'aria-label': 'Unit' })), up, down, remove),
-      d.stats.waiting[arr[i + 1]?.id] ? h('div', { class: 'meta' }, `${num(d.stats.waiting[arr[i + 1].id])} waiting here`) : null);
+      d.stats.waiting[arr[i + 1]?.id] ? h('div', { class: 'meta pv' }, `${num(d.stats.waiting[arr[i + 1].id])} waiting here`) : null);
     }
     if (s.type === 'email') {
       const st = d.stats.steps[s.id];
       return h('div', { class: 'node' }, h('header', {}, h('span', { class: 'kind' }, 'Email'), h('b', {}, s.name || ''), up, down, remove),
         h('div', { class: 'subject' }, s.subject || h('span', { style: { color: 'var(--bad)' } }, 'No subject line yet')),
         h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => editEmail(s) }, 'Edit email'),
-          st ? h('span', { class: 'meta', style: { margin: 0 } }, `${num(st.sent)} ${st.dry === st.sent && st.sent ? 'written (test mode)' : 'sent'}`, st.sent - st.dry > 0 ? ` · ${pct(st.opened, st.sent - st.dry)} opened · ${pct(st.clicked, st.sent - st.dry)} clicked` : '', st.skipped ? ` · ${num(st.skipped)} skipped` : '', st.failed ? ` · ${num(st.failed)} failed` : '') : null));
+          st ? h('span', { class: 'meta pv', style: { margin: 0 } }, `${num(st.sent)} ${st.dry === st.sent && st.sent ? 'written (test mode)' : 'sent'}`, st.sent - st.dry > 0 ? ` · ${pct(st.opened, st.sent - st.dry)} opened · ${pct(st.clicked, st.sent - st.dry)} clicked` : '', st.skipped ? ` · ${num(st.skipped)} skipped` : '', st.failed ? ` · ${num(st.failed)} failed` : '') : null));
     }
     if (s.type === 'sms') {
       const st = d.stats.steps[s.id];
       return h('div', { class: 'node' }, h('header', {}, h('span', { class: 'kind' }, 'Text'), h('b', {}, s.name || ''), up, down, remove),
         h('div', { class: 'subject' }, s.body ? s.body.slice(0, 120) : h('span', { style: { color: 'var(--bad)' } }, 'Not written yet')),
         h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => editSms(s) }, 'Edit text'),
-          st ? h('span', { class: 'meta', style: { margin: 0 } }, `${num(st.sent)} ${st.dry === st.sent && st.sent ? 'written (test mode)' : 'sent'}`, st.skipped ? ` · ${num(st.skipped)} skipped` : '', st.failed ? ` · ${num(st.failed)} failed` : '') : null));
+          st ? h('span', { class: 'meta pv', style: { margin: 0 } }, `${num(st.sent)} ${st.dry === st.sent && st.sent ? 'written (test mode)' : 'sent'}`, st.skipped ? ` · ${num(st.skipped)} skipped` : '', st.failed ? ` · ${num(st.failed)} failed` : '') : null));
     }
     return h('div', { class: 'split' },
       h('div', { class: 'node' }, h('header', {}, h('span', { class: 'kind' }, 'Split'), h('b', {}, 'Is this true for the person?'), up, down, remove), h('div', { class: 'sp', style: { height: '8px' } }),
@@ -379,7 +379,7 @@ export async function flowPage(id) {
         field('Stop early when the person does this', h('input', { type: 'text', value: v.exit_event || '', list: 'evnames2', placeholder: 'e.g. Placed Order (optional)', oninput: (e) => { v.exit_event = e.target.value; } })),
         h('datalist', { id: 'evnames2' }, eventNames.map((n) => h('option', { value: n })))),
       h('div', { class: 'card' }, h('h2', {}, 'So far'),
-        h('dl', { class: 'kv', style: { gridTemplateColumns: '1fr auto' } }, h('dt', {}, 'Started'), h('dd', {}, num(d.stats.runs.total)), h('dt', {}, 'In progress'), h('dd', {}, num(d.stats.runs.active)), h('dt', {}, 'Finished'), h('dd', {}, num(d.stats.runs.done)), h('dt', {}, 'Left early'), h('dd', {}, num(d.stats.runs.exited))),
+        h('dl', { class: 'kv nums', style: { gridTemplateColumns: '1fr auto' } }, h('dt', {}, 'Started'), h('dd', {}, num(d.stats.runs.total)), h('dt', {}, 'In progress'), h('dd', {}, num(d.stats.runs.active)), h('dt', {}, 'Finished'), h('dd', {}, num(d.stats.runs.done)), h('dt', {}, 'Left early'), h('dd', {}, num(d.stats.runs.exited))),
         h('a', { href: link('outbox'), style: { fontSize: '13px' } }, 'See the messages in the Outbox')));
   }
   drawSettings(); drawCanvas();

@@ -1,4 +1,4 @@
-import { h, fill, api, state, toast, act, modal, confirmBox, field, input, pill, pagehead, empty, day, ago, when, copy, icon } from '../ui.js';
+import { pv, h, fill, api, state, toast, act, modal, confirmBox, field, input, pill, pagehead, empty, day, ago, when, copy, icon } from '../ui.js';
 import { rerender } from '../app.js';
 
 // Pick "every brand" or a list of them. Returns the element and a getter.
@@ -98,7 +98,7 @@ export async function loginsPage() {
   const editAccess = (u) => {
     const picker = accessPicker(u);
     const m = modal({
-      title: `What ${u.name || u.email} can see`,
+      title: `What ${u.name || u.email} can see`, priv: true,
       body: picker.el,
       actions: [h('button', { class: 'btn', onclick: () => m.close() }, 'Cancel'),
         h('button', { class: 'btn primary', onclick: act(async () => { await api('PATCH', `/api/admin/users/${u.id}`, picker.get()); m.close(); toast('Saved.'); rerender(); }) }, 'Save')],
@@ -106,19 +106,19 @@ export async function loginsPage() {
   };
 
   const rows = d.users.map((u) => h('tr', {},
-    h('td', {}, h('b', {}, u.name || u.email), u.name ? h('small', { style: { display: 'block' } }, u.email) : null),
+    h('td', {}, h('b', {}, pv(u.name || u.email)), u.name ? h('small', { class: 'pv', style: { display: 'block' } }, u.email) : null),
     h('td', {}, pill(u.role === 'owner' ? 'live' : 'draft', u.role === 'owner' ? 'Owner' : 'Member'), u.id === d.me ? h('small', {}, ' (you)') : null),
     h('td', {}, accessText(u)),
     h('td', {}, day(u.created_at)),
     h('td', { style: { textAlign: 'right', whiteSpace: 'nowrap' } }, u.role === 'owner' ? null : [
       h('button', { class: 'btn small', onclick: () => editAccess(u) }, 'Access'), ' ',
       h('button', { class: 'btn small', onclick: act(async () => {
-        if (!(await confirmBox('Make a new-password link?', `For when ${u.name || u.email} forgets their password. The link works once, runs out in 24 hours, and signs them out everywhere when used.`, { label: 'Make link' }))) return;
+        if (!(await confirmBox('Make a new-password link?', `For when ${u.name || u.email} forgets their password. The link works once, runs out in 24 hours, and signs them out everywhere when used.`, { label: 'Make link', priv: true }))) return;
         const r = await api('POST', `/api/admin/users/${u.id}/reset`, {});
         showLink('New-password link', 'Send this to them yourself. It works once and runs out in 24 hours.', r.link);
       }) }, 'Password link'), ' ',
       h('button', { class: 'btn small danger', onclick: act(async () => {
-        if (!(await confirmBox(`Remove ${u.name || u.email}?`, 'They are signed out straight away and can no longer sign in. Nothing they made is deleted.', { label: 'Remove login', danger: true }))) return;
+        if (!(await confirmBox(`Remove ${u.name || u.email}?`, 'They are signed out straight away and can no longer sign in. Nothing they made is deleted.', { label: 'Remove login', danger: true, privTitle: true }))) return;
         await api('DELETE', `/api/admin/users/${u.id}`); toast('Removed.'); rerender();
       }) }, 'Remove')])));
 
@@ -127,7 +127,7 @@ export async function loginsPage() {
     h('div', { class: 'card flush' }, h('table', {}, h('thead', {}, h('tr', {}, ['Person', 'Role', 'Sees', 'Since', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows))),
     d.invites.length ? h('div', { class: 'card stack' }, h('h2', {}, 'Links not used yet'),
       h('ul', { class: 'plain' }, d.invites.map((i) => h('li', { class: 'row', style: { padding: '6px 0' } },
-        h('span', { class: 'grow' }, i.kind === 'reset' ? `New-password link for ${i.name || 'a member'}` : `Invite for ${i.name || 'someone'}`, h('small', {}, ` · runs out ${ago(i.expires_at)}`)),
+        h('span', { class: 'grow' }, i.kind === 'reset' ? ['New-password link for ', pv(i.name || 'a member')] : ['Invite for ', pv(i.name || 'someone')], h('small', {}, ` · runs out ${ago(i.expires_at)}`)),
         h('button', { class: 'btn small', onclick: act(async () => { await api('DELETE', `/api/admin/invites/${i.id}`); rerender(); }) }, 'Cancel link')))),
       h('small', {}, 'For safety a link is only shown once. If one was lost, cancel it and make a new one.')) : null,
     backups ? backupsCard(backups) : null);
