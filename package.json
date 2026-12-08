@@ -1,6 +1,6 @@
 {
   "name": "mailroom",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "description": "Self-hosted email marketing for more than one brand: lists, segments, campaigns and automations. No dependencies.",
   "type": "module",
   "license": "FSL-1.1-MIT",

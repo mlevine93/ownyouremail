@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.6 (2026-12-08)
+
+**No lost mail**
+- When the sending service is down or unreachable, email now waits and is tried again (at most every half hour, for about two days) and goes out when the service is back. Before, it was marked failed after about 14 minutes.
+- Welcomes, receipts and automation steps go out ahead of campaign mail, so a big campaign cannot make them wait.
+
+**An honest health check**
+- `/api/health` turns red (503) when the campaigns, automations or sending job has kept failing for five minutes, not only when the worker stops. Each job now runs on its own, so one that breaks does not stop the others.
+
+**Restoring a backup**
+- New `HOLD_SENDING=1` setting: nothing is sent, and everything waiting keeps its place, so the queue can be checked after a restore before old mail goes out twice. Steps, including Railway, are in `docs/RESTORE.md`.
+
+**Unsubscribes**
+- A person who unsubscribed can no longer be switched back to subscribed from their page in the app. Only they can sign back up, from their own unsubscribe page.
+
+**Fixes**
+- A personal-detail tag with no ending, followed by a long run of `|` or spaces, could keep the app busy for minutes or hours. Tags are now read in one pass.
+- Hosted sign-up through a Stripe payment link (off unless `STRIPE_SECRET_KEY` and `HOSTED_PLINK_IDS` are set).
+
 ## 0.7.5 (2026-12-07)
 
 **Easier email editor**

@@ -196,6 +196,7 @@ function budget(app, brand, channel = 'email') {
 }
 
 async function deliver(app, msg) {
+  if (app.cfg.holdSending) return 'skip'; // nothing leaves while sending is held; "Send test" is refused before it gets here
   const { db } = app;
   let plan;
   try { plan = prepare(app, msg); } catch (e) { plan = { action: 'fail', reason: 'could not build the email: ' + e.message }; }
@@ -306,7 +307,9 @@ async function deliver(app, msg) {
       app.log('sending paused for brand', plan.brand.id, reason);
       return 'retry';
     }
-    if (e.permanent || attempts >= 4) {
+    // A sending service that is down or unreachable answers "not sent" for as long as the trouble lasts. The email keeps
+    // its place and is tried again, at most every half hour, for about two days before it is given up on.
+    if (e.permanent || attempts >= GIVE_UP_AFTER) {
       db.run(`UPDATE messages SET status = 'failed', reason = ? WHERE id = ?`, reason, msg.id);
       // A mail server that says the mailbox does not exist is a hard bounce: never try that address again.
       if (e.badAddress && msg.channel !== 'sms' && msg.to_email) {
@@ -318,7 +321,7 @@ async function deliver(app, msg) {
       return 'fail';
     }
     // A clear "did not send" answer from the service: safe to try again later.
-    db.run(`UPDATE messages SET status = 'queued', reason = ?, send_after = ? WHERE id = ?`, 'will retry: ' + reason, app.now() + 2 ** attempts * 60e3, msg.id);
+    db.run(`UPDATE messages SET status = 'queued', reason = ?, send_after = ? WHERE id = ?`, 'will retry: ' + reason, app.now() + Math.min(2 ** Math.min(attempts, 5), 30) * 60e3, msg.id);
     return 'retry';
   }
   // From here the email is out. A failure to record that must never put it back in the queue.
@@ -385,8 +388,15 @@ function hasExited(app, flow, run) {
 }
 export { hasExited };
 
+// Tries before an email that the service keeps answering "not sent" for is marked failed: 2, 4, 8 and 16 minutes apart,
+// then every 30 minutes, which comes to about two days.
+const GIVE_UP_AFTER = 100;
+
 let busy = false;
 export async function tickSender(app) {
+  // HOLD_SENDING=1: nothing leaves, live or practice, and everything waiting keeps its place. For looking over the
+  // queue after a restore, before old mail can go out a second time.
+  if (app.cfg.holdSending) return 0;
   if (busy) return 0;
   busy = true;
   let handled = 0;
@@ -411,9 +421,10 @@ export async function tickSender(app) {
         const room = live ? Math.min(budget(app, brand, channel), perTick) : 200; // practice runs are free
         if (!room) continue;
         // Mail held by a paused automation is left out, so it cannot crowd the queue.
+        // One-at-a-time mail (welcomes, receipts, automation steps) goes ahead of campaign mail, so a big campaign cannot make it wait.
         const batch = app.db.all(`SELECT * FROM messages WHERE brand_id = ? AND channel = ? AND status = 'queued' AND send_after <= ?
             AND (flow_id IS NULL OR flow_id IN (SELECT id FROM flows WHERE status = 'live'))
-            AND (campaign_id IS NULL OR campaign_id NOT IN (SELECT id FROM campaigns WHERE status = 'paused')) ORDER BY send_after, id LIMIT ?`, brand.id, channel, now, Math.min(room, 200));
+            AND (campaign_id IS NULL OR campaign_id NOT IN (SELECT id FROM campaigns WHERE status = 'paused')) ORDER BY (campaign_id IS NOT NULL), send_after, id LIMIT ?`, brand.id, channel, now, Math.min(room, 200));
         for (const msg of batch) {
           if (app.stopping) return handled;
           await deliver(app, msg); handled++;
@@ -487,7 +498,9 @@ export function withSignatures(app, brand) {
 }
 
 // One text to a number the owner types in, with sample details filled in. It really sends when a texting service is connected.
+const HELD = 'Sending is on hold for this whole installation (HOLD_SENDING=1), so no test was sent. Remove that setting and restart to send again.';
 export async function sendTestSms(app, brand, body, to, { marketing = true } = {}) {
+  if (app.cfg.holdSending) throw Object.assign(new Error(HELD), { status: 409 });
   const phone = normPhone(to, smsSettings(brand).country);
   if (!phone) throw Object.assign(new Error('Enter the mobile number to text, with area code.'), { status: 400 });
   const ctx = contextFor(brand, { email: 'sam@example.com', first_name: 'Sam', last_name: 'Sample', props: {} }, { now: app.now() });
@@ -499,6 +512,7 @@ export async function sendTestSms(app, brand, body, to, { marketing = true } = {
 }
 
 export async function sendTest(app, brand, content, to, sampleProfile) {
+  if (app.cfg.holdSending) throw Object.assign(new Error(HELD), { status: 409 });
   const profile = sampleProfile || { email: to, first_name: 'Sam', last_name: 'Sample', props: {} };
   const ctx = contextFor(brand, profile, { unsubscribe_url: `${app.cfg.publicUrl}/u/sample`, event: content.sample_event || {}, now: app.now() });
   const built = buildEmail(withSignatures(app, brand), content, ctx, { marketing: content.marketing !== false });

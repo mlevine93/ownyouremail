@@ -67,6 +67,8 @@ export function loadConfig(env = process.env) {
     setupToken: env.SETUP_TOKEN || '',
     trustProxy: env.TRUST_PROXY === '1' || (railway && env.TRUST_PROXY !== '0'),
     tickMs: Number(env.TICK_MS) || 5000,
+    // HOLD_SENDING=1 keeps every email and text in the queue (see docs/RESTORE.md).
+    holdSending: env.HOLD_SENDING === '1',
     // A copy of the data is taken once a day into <data folder>/backups, and the newest few are kept.
     backupDaily: String(env.BACKUP_DAILY || '').trim().toLowerCase() !== 'off',
     // Included sending through the install's own Resend account (hosted plans). Absent unless MANAGED_RESEND_KEY is set.
@@ -82,6 +84,7 @@ export function createApp(cfg, overrides = {}) {
     cfg, db: overrides.db || openDb(cfg.dbFile), secrets: makeSecrets(cfg.secret),
     now: overrides.now || (() => Date.now()), providers: overrides.providers, smsProviders: overrides.smsProviders,
     log: overrides.log || ((...a) => console.log(new Date().toISOString(), ...a)),
+    jobTrouble: {}, // worker jobs that failed on their last run: name -> { since, message }
   };
   const { db } = app;
   // A wrong APP_SECRET (or a secret.key from another copy) cannot unlock the saved sending keys, and they would quietly
@@ -131,7 +134,18 @@ export function createApp(cfg, overrides = {}) {
     let lastBackup = null;
     try { const at = lastBackupAt(app); lastBackup = at ? new Date(at).toISOString() : null; } catch { /* unreadable folder reads as no backup */ }
     if (app.keyMismatch) res.statusCode = 503;
-    return { ok: !!db.get('SELECT 1 AS ok').ok && !stale && !app.keyMismatch, version: VERSION, worker: stale ? 'stalled' : 'ok', last_backup: lastBackup, ...(app.keyMismatch ? { keys: 'cannot be unlocked: wrong secret key' } : {}) };
+    // A job that has kept failing for five minutes means mail or automations are stuck even though the worker still ticks.
+    // Only the job names are shown here; the reasons are in the server log.
+    // Only the three jobs that run on every tick and move mail count here. The others run now and then (clean-up,
+    // backup, Shopify, plan checks), so one quiet run says nothing about them; a stale last_backup is their alarm.
+    const broken = ['campaigns', 'automations', 'sending'].filter((name) => app.jobTrouble[name] && app.now() - app.jobTrouble[name].since >= 5 * 60e3);
+    if (broken.length) res.statusCode = 503;
+    return {
+      ok: !!db.get('SELECT 1 AS ok').ok && !stale && !app.keyMismatch && !broken.length, version: VERSION,
+      worker: stale ? 'stalled' : broken.length ? `failing: ${broken.join(', ')}` : 'ok', last_backup: lastBackup,
+      ...(cfg.holdSending ? { sending: 'held (HOLD_SENDING=1)' } : {}),
+      ...(app.keyMismatch ? { keys: 'cannot be unlocked: wrong secret key' } : {}),
+    };
   }, { public: true });
   router.get('/api/session', ({ req }) => {
     const s = session(req);
@@ -288,12 +302,19 @@ export function createApp(cfg, overrides = {}) {
     ticking = true;
     try {
       app.lastTick = app.now();
-      tickCampaigns(app);
-      tickFlows(app);
-      await tickSender(app);
-      pruneBodies(app);
-      tickBackup(app, { background: true });
-      tickShopify(app);
+      // Each job runs on its own: one that breaks is written down for the health check and the rest still run.
+      const job = async (name, fn) => {
+        try { await fn(); delete app.jobTrouble[name]; } catch (e) {
+          app.jobTrouble[name] = { since: app.jobTrouble[name]?.since || app.now(), message: String(e.message || e).slice(0, 200) };
+          app.log(`worker job "${name}" failed`, e.stack || e.message);
+        }
+      };
+      await job('campaigns', () => tickCampaigns(app));
+      await job('automations', () => tickFlows(app));
+      await job('sending', () => tickSender(app));
+      await job('clean-up', () => pruneBodies(app));
+      await job('backup', () => tickBackup(app, { background: true }));
+      await job('shopify', () => tickShopify(app));
       tickHosted(app).catch((e) => app.log('hosted check failed', e.message));
     } catch (e) {
       app.log('worker tick failed', e.stack || e.message);

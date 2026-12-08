@@ -387,6 +387,8 @@ export function adminRoutes(r, app) {
     if (body.status === 'unsubscribed') unsubscribe(app, p, 'changed by owner');
     else if (body.status === 'subscribed') {
       if (['bounced', 'complained'].includes(p.status)) fail(400, 'This address bounced or reported spam, so it stays off the list.');
+      // "No more email" is the person's own choice, so only they can undo it.
+      if (p.status === 'unsubscribed') fail(400, 'This person unsubscribed. Only they can sign back up: with the button on their unsubscribe page, or the link in any email you already sent them.');
       db.run(`UPDATE profiles SET status = 'subscribed', consent_source = ?, consent_at = ?, updated_at = ? WHERE id = ?`, 'confirmed by owner', app.now(), app.now(), p.id);
       audit(brand.id, 'profile.subscribed_by_owner', `#${p.id} was ${p.status}`);
     }
