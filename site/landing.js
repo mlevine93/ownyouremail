@@ -2,11 +2,16 @@
 // so it sends them here; this passes them on to the app.
 if (location.hash.startsWith('#/')) location.replace('/?signin' + location.hash);
 
-// With paid sign-up switched on and a seat free, the hosted plan's button starts the sign-up itself.
-// Otherwise it stays as it is in the page: an email link.
-const startMonth = document.getElementById('start-month');
-if (startMonth) {
+// With paid sign-up switched on and a seat free, each plan's button starts the sign-up itself.
+// Otherwise the buttons stay as they are in the page: email links.
+document.addEventListener('DOMContentLoaded', () => {
+  const buttons = document.querySelectorAll('[data-start]');
+  if (!buttons.length) return;
   fetch('/api/hosted').then((r) => (r.ok ? r.json() : null)).then((h) => {
-    if (h && h.plans && h.plans.month) { startMonth.href = '/start?plan=month'; startMonth.textContent = 'Start for $9 a month'; }
+    if (!h || !h.plans) return;
+    for (const b of buttons) {
+      const plan = b.getAttribute('data-start');
+      if (h.plans[plan]) b.href = '/start?plan=' + plan;
+    }
   }).catch(() => {});
-}
+});

@@ -260,6 +260,18 @@ export function publicRoutes(r, app) {
   r.get('/landing.css', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'landing.css'), 'text/css; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
   // The page has one address. This also keeps the file from being served as a plain static file when the page is off.
   r.get('/landing.js', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'landing.js'), 'text/javascript; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
+  r.get('/klaviyo-alternative', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'klaviyo.html'), 'text/html; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
+  r.get('/klaviyo.js', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'klaviyo.js'), 'text/javascript; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
+  // Search engines: only the public pages, and only when the page is fully on (not "review").
+  const SITE_PAGES = ['/welcome', '/klaviyo-alternative'];
+  const siteText = (res, type, body) => {
+    if (landingMode() !== 'on') fail(404, 'Not found.');
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=3600' });
+    res.end(body);
+    return null;
+  };
+  r.get('/robots.txt', ({ res }) => siteText(res, 'text/plain; charset=utf-8', `User-agent: *\nDisallow: /api/\nDisallow: /start\nSitemap: https://ownyouremail.io/sitemap.xml\n`), { public: true, limit: [600, 60e3] });
+  r.get('/sitemap.xml', ({ res }) => siteText(res, 'application/xml; charset=utf-8', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${SITE_PAGES.map((p) => `  <url><loc>https://ownyouremail.io${p}</loc></url>`).join('\n')}\n</urlset>\n`), { public: true, limit: [600, 60e3] });
   r.get('/welcome/shots/:name', ({ params, res }) => {
     const name = String(params.name);
     if (!LANDING_SHOTS.includes(name)) fail(404, 'Not found.');

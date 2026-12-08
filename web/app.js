@@ -71,7 +71,9 @@ function shell(section, content) {
       h('button', { class: 'btn ghost small blurswitch', type: 'button', 'aria-pressed': String(blurOn()), title: 'Blurs names, email addresses and numbers on this screen, so you can take a screenshot or share your screen. Stays on until you switch it off.',
         onclick: (e) => { setBlur(!blurOn()); e.currentTarget.setAttribute('aria-pressed', String(blurOn())); e.currentTarget.lastChild.textContent = blurOn() ? 'Blur is on' : 'Blur private info'; setTitle(); } }, icon('eye'), h('span', {}, blurOn() ? 'Blur is on' : 'Blur private info')),
       h('small', { class: 'muted', style: { padding: '4px 10px' } }, pv(state.name || state.email)),
-      h('button', { class: 'btn ghost small', onclick: act(async () => { await api('POST', '/api/logout', {}); location.reload(); }) }, 'Sign out')));
+      h('button', { class: 'btn ghost small', onclick: act(async () => { await api('POST', '/api/logout', {}); location.reload(); }) }, 'Sign out'),
+      // AGPL-3.0 section 13: people using the app over a network can reach its source. A changed copy should point this at its own code.
+      h('a', { class: 'muted', style: { padding: '4px 10px', fontSize: '12px' }, href: 'https://github.com/mlevine93/ownyouremail', target: '_blank', rel: 'noopener' }, 'Source code (AGPL-3.0)')));
   const banner = !b ? null : b.live
     ? h('div', { class: 'banner live' }, h('span', { class: 'grow' }, h('b', {}, 'Live. '), `Approved campaigns and automations that are on send real messages${b.from_email ? ' from ' + b.from_email : ''}.`))
     : h('div', { class: 'banner slim' }, h('span', { class: 'grow' }, h('b', {}, 'Test mode: '), 'nothing reaches anyone yet. ',

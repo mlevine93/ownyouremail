@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0 (2026-12-08)
+
+**Open source**
+- From this version, Own Your Email is under the GNU Affero General Public License v3.0 (AGPL-3.0-only). Earlier versions keep their licenses: 0.1.0 is MIT, and 0.2.0 through 0.7.7 are FSL-1.1-MIT.
+- The app's side menu links to the source code.
+
+**Website**
+- New public page: plans and buttons up front, Shopify features first, the hosted plan as the main way in, and self-hosting in its own section.
+- New page at /klaviyo-alternative with a yearly bill calculator and a side-by-side table, including what is not built yet.
+- The plan buttons now start the paid sign-up when it is switched on. Before, the script ran before the page had loaded, so the button never changed.
+- robots.txt and sitemap.xml for the two public pages, served only when the public page is fully on.
+
 ## 0.7.7 (2026-12-08)
 
 **Privacy blur**

@@ -146,3 +146,28 @@ details[open] summary { border-bottom: 2px dashed var(--ink); margin-bottom: 14p
 @media (max-width: 720px) { h1 .hl { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .eyebrow::after { animation: none; } .btn:active { transform: none; } }
 .grid + .fine, .grid + p { margin-top: 18px; }
+
+/* launch layout: second button, proof box, left-aligned button rows, comparison page */
+.eyebrow::after { content: none; }
+.btn.alt { background: var(--surface); }
+.shots.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.btn.alt:hover { background: #fff3c4; }
+.actions.left { justify-content: flex-start; margin-top: 4px; }
+.card .btn { font-size: 16px; padding: 11px 18px; }
+.proof { background: var(--surface); border: 2px solid var(--ink); padding: 24px 26px; }
+.proof h2 { font-size: clamp(22px, 3.2vw, 30px); margin-bottom: 14px; }
+.proof p:last-child { margin-bottom: 0; }
+.compare { width: 100%; border-collapse: collapse; background: var(--surface); border: 2px solid var(--ink); font-size: 16px; }
+.compare th, .compare td { text-align: left; vertical-align: top; padding: 12px 14px; border-bottom: 1px solid var(--ink); }
+.compare thead th { background: var(--ink); color: var(--accent); font-family: var(--pixel); font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
+.compare tbody th { font-weight: 800; width: 28%; }
+.compare tr:last-child th, .compare tr:last-child td { border-bottom: 0; }
+.table-scroll { overflow-x: auto; }
+.calc { background: #fff3c4; border: 3px solid var(--ink); padding: 22px 24px; }
+.calc label { display: block; font-weight: 800; margin-bottom: 8px; }
+.calc .field { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.calc input { width: 160px; font: 700 22px var(--font); padding: 10px 12px; border: 2px solid var(--ink); border-radius: 0; background: var(--surface); color: var(--ink); }
+.calc input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.calc output { display: block; font-size: 20px; font-weight: 700; min-height: 1.6em; }
+.twocol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 720px) { .twocol, .shots.two { grid-template-columns: minmax(0, 1fr); } .card .btn { width: 100%; } }

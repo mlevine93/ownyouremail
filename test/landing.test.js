@@ -32,7 +32,7 @@ test('the landing page is off unless LANDING turns it on', async () => {
     const html = await page.text();
     assert.match(html, /Own Your Email/);
     const shots = [...html.matchAll(/<img [^>]*>/g)].map((m) => [/src="([^"]+)"/.exec(m[0])?.[1], /alt="([^"]+)"/.exec(m[0])?.[1]]);
-    assert.equal(shots.length, 4);
+    assert.equal(shots.length, 3);
     for (const [src, alt] of shots) { assert.ok(alt, 'every picture is described'); assert.equal((await on.get(src)).status, 200, src); }
     assert.doesNotMatch(html.replace('<script src="/landing.js"></script>', ''), /<script|<style| style=| on[a-z]+=/, 'one script file and nothing inline, so the strict policy holds');
     assert.doesNotMatch(html, /\bAI\b/);
@@ -42,6 +42,17 @@ test('the landing page is off unless LANDING turns it on', async () => {
     assert.equal((await on.get('/welcome/shots/home-phone.jpg')).status, 200, 'the phone pictures are served too');
     assert.equal((await on.get('/welcome/shots/people.jpg')).status, 404, 'only the listed pictures');
     assert.equal((await on.get('/welcome/shots/..%2F..%2Fpackage.json')).status, 404);
+    // The comparison page: same strict rules, its own script file, and search files only when the page is fully on.
+    const cmp = await on.get('/klaviyo-alternative');
+    assert.equal(cmp.status, 200);
+    const cmpHtml = await cmp.text();
+    assert.doesNotMatch(cmpHtml.replace('<script src="/landing.js"></script>', '').replace('<script src="/klaviyo.js"></script>', ''), /<script|<style| style=| on[a-z]+=/);
+    assert.doesNotMatch(cmpHtml, /\bAI\b/);
+    assert.equal((await on.get('/klaviyo.js')).status, 200);
+    const robots = await (await on.get('/robots.txt')).text();
+    assert.match(robots, /Sitemap: https:\/\/ownyouremail\.io\/sitemap\.xml/);
+    assert.doesNotMatch(robots, /Disallow: \/\s*$/m, 'page styles and scripts stay crawlable');
+    assert.match(await (await on.get('/sitemap.xml')).text(), /klaviyo-alternative/);
     assert.match(await (await on.get('/')).text(), /<div id="app"|<body/i, '"/" is still the app');
   } finally { await on.inst.stop(); }
 

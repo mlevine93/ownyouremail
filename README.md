@@ -1,14 +1,14 @@
 # Own Your Email
 
-Self-hosted email and text-message marketing for people who run more than one business. Lists, segments, campaigns and automations, with each brand kept fully separate: its own subscribers, look, From address and sending services.
+Open-source email marketing for Shopify shops and small businesses: abandoned checkout emails, welcome series, segments and campaigns, without a bill that grows with every contact. Run several brands (as many as you like when you host it yourself), each fully separate: its own subscribers, look, From address and sending service.
 
-You run it, so the subscriber list is yours: no per-contact pricing, and nobody can raise the price or close the account.
+Use the hosted version at [ownyouremail.io](https://ownyouremail.io) for $9 a month, or run it yourself for free. Either way there is no per-contact pricing, and you can export your whole list at any time. Run it yourself and nobody can raise the price or close the account.
 
 It is one Node program with no dependencies to install. The database is a single SQLite file. It runs for about $5 a month on Railway, and the sending services it uses have free plans.
 
-**Status: early (0.7).** Built to replace Klaviyo for the author's own small businesses. Since December 3, 2026 it has run the email for Zip's Mailbox Club: new sign-ups get their welcome emails through it. No one-off campaign to a whole list has gone out yet, and texting has only been run against a stand-in for Twilio. Expect rough edges, back up your data, and report what breaks. See [docs/ROADMAP.md](docs/ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md).
+**In use since December 3, 2026,** when Zip's Mailbox Club moved its list and all four of its automations off Klaviyo onto it. Texting is built but not yet offered. See [docs/ROADMAP.md](docs/ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md).
 
-**Licence in one line:** free to use, self-host and change; source-available (not OSI open source) until each version turns MIT after two years. [Details](#license).
+**License:** open source, [AGPL-3.0](#license). If you like it, a star on GitHub helps other shop owners find it.
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/akZG9w?referralCode=7CpDFq)
 
@@ -134,13 +134,11 @@ await fetch("https://mail.example.com/api/v1/identify", {
 
 ## License
 
-[Functional Source License 1.1, MIT future license](LICENSE) (FSL-1.1-MIT). In plain terms:
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). In plain terms:
 
-- **Free to use** for your own businesses, to self-host, to change, and to set up for a client who runs it themselves.
-- **Not allowed:** offering Own Your Email, or something built from it, to others as a commercial product or service that competes with it, hosted or not.
-- **Agencies and freelancers:** setting it up and running it for a client's own business is allowed. Selling access to it as your own email product is not.
-- **Each version becomes MIT two years after it is released**, with no restrictions at all.
+- **Free to use, self-host and change**, for your own businesses or for clients.
+- **If you change it and let other people use your changed version over a network**, you must offer them your changed source code under the same license.
 
-Version 0.1.0 (commit `057b561` and earlier) was released under MIT and stays MIT. Versions from 0.2.0 are under the licence above.
+Earlier versions keep the license they were released under: 0.1.0 (commit `057b561` and earlier) is MIT, and 0.2.0 through 0.7.7 are FSL-1.1-MIT. Versions from 0.8.0 are AGPL-3.0.
 
 Made by Mack Levine.
