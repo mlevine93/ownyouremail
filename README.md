@@ -6,7 +6,7 @@ You run it, so the subscriber list is yours: no per-contact pricing, and nobody 
 
 It is one Node program with no dependencies to install. The database is a single SQLite file. It runs for about $5 a month on Railway, and the sending services it uses have free plans.
 
-**Status: early (0.5).** Built to replace Klaviyo for the author's own small businesses. Since December 3, 2026 it has run the email for Zip's Mailbox Club: new sign-ups get their welcome emails through it. No one-off campaign to a whole list has gone out yet, and texting has only been run against a stand-in for Twilio. Expect rough edges, back up your data, and report what breaks. See [docs/ROADMAP.md](docs/ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md).
+**Status: early (0.7).** Built to replace Klaviyo for the author's own small businesses. Since December 3, 2026 it has run the email for Zip's Mailbox Club: new sign-ups get their welcome emails through it. No one-off campaign to a whole list has gone out yet, and texting has only been run against a stand-in for Twilio. Expect rough edges, back up your data, and report what breaks. See [docs/ROADMAP.md](docs/ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md).
 
 **Licence in one line:** free to use, self-host and change; source-available (not OSI open source) until each version turns MIT after two years. [Details](#license).
 
