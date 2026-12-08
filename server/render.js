@@ -4,7 +4,9 @@ import { cleanRichHtml, nextTag, decode, MAX_BLOCKS } from '../web/richtext.js';
 
 export const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-const TAG = /\{\{\s*([^{}|]+?)\s*((?:\|[^{}]*?)*)\s*\}\}/g;
+// Each filter is "|" then anything but a pipe or brace. Written so a run of pipes with no closing braces is read once,
+// not retried in every possible grouping (that used to freeze the whole app).
+const TAG = /\{\{\s*([^{}|]+?)\s*((?:\|[^{}|]*)*)\s*\}\}/g;
 const UNSUB_URL_TAG = /\{%\s*unsubscribe_link\s*%\}/g;
 const UNSUB_TAG = /\{%\s*unsubscribe\s*(?:(['"])(.*?)\1)?\s*%\}/g;
 const IF_TAG = /\{%\s*(if|elif|else|endif)\b\s*([^%]*?)\s*%\}/g;
