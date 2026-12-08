@@ -214,6 +214,16 @@ export const MIGRATIONS = [
   ALTER TABLE messages ADD COLUMN claim_mark TEXT NOT NULL DEFAULT '';
   ALTER TABLE messages ADD COLUMN retry_until INTEGER;
   `,
+  `
+  CREATE TABLE hosted_accounts(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT UNIQUE NOT NULL, customer_id TEXT NOT NULL DEFAULT '',
+    subscription_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+    user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE SET NULL, invite_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'paid', checked_at INTEGER, claimed_at INTEGER, created_at INTEGER NOT NULL);
+  CREATE TABLE hosted_brands(
+    brand_id INTEGER PRIMARY KEY REFERENCES brands(id) ON DELETE CASCADE,
+    account_id INTEGER NOT NULL REFERENCES hosted_accounts(id) ON DELETE CASCADE);
+  `,
 ];
 
 export function openDb(file = ':memory:') {

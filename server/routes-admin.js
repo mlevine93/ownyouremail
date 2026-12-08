@@ -21,6 +21,7 @@ import { RECIPES } from './recipes.js';
 const SHOPIFY_EVENTS = ['Placed Order', 'Started Checkout'];
 import { exportBrand, importBrand } from './portable.js';
 import { canSeeBrand, grantBrand } from './accounts.js';
+import { canAddBrand, isHostedCustomer, ownBrand, brandSuspended } from './hosted.js';
 import { managedOn, sharedOn, sharedAddress, sharedConfig, sharedPause, limitFor, listDomains, sendingDomain, createDomain, getDomain, verifyDomain, deleteDomain, sentThisMonth } from './managed.js';
 import { backupsDir, listBackups, runBackupInBackground, backupKeep, sendNewestBackup, backupLinkInfo, createBackupLink, cancelBackupLink } from './backup.js';
 
@@ -103,6 +104,9 @@ export function adminRoutes(r, app) {
   }));
 
   r.post(`${A}/brands`, ({ body, user }) => {
+    // The owner, or a paying hosted customer up to their plan's number of brands. Each brand gets its own month of
+    // included emails, so a team member making brands would hand out more sending.
+    if (!canAddBrand(app, user)) fail(403, isHostedCustomer(app, user) ? `Your plan covers ${app.cfg.hosted.brandLimit} brands. Email hello@ownyouremail.io if you need more.` : 'Only the owner can do that.');
     const name = str(body.name, 80).trim() || fail(400, 'Give the brand a name.');
     let slug = slugify(body.slug || name);
     for (let i = 2; db.get('SELECT 1 AS x FROM brands WHERE slug = ?', slug); i++) slug = `${slugify(body.slug || name)}-${i}`;
@@ -117,9 +121,9 @@ export function adminRoutes(r, app) {
     // With a shared address on offer, a new brand can send at once: no DNS, no account. Replies go to whoever made it.
     if (sharedOn(app) && !fromEmail) useShared(id, slug, user);
     grantBrand(app, user, id);
+    ownBrand(app, user, id);
     return { brand: brandOut(app, db.get('SELECT * FROM brands WHERE id = ?', id)) };
-    // Owner only: each brand gets its own month of included emails, so a team member making brands would hand out more sending.
-  }, { owner: true });
+  });
 
   r.get(B, ({ brand }) => ({ brand: brandOut(app, brand) }));
 
@@ -230,6 +234,7 @@ export function adminRoutes(r, app) {
     if (next.provider === 'none' && next.sms_provider === 'none') { if (brand.live) audit(brand.id, 'brand.test_mode', 'no sending service left'); next.live = 0; }
     if (body.live != null) {
       if (body.live) {
+        if (brandSuspended(app, brand.id)) fail(402, 'This plan has ended, so the brand stays in test mode. Email hello@ownyouremail.io to start it again.');
         if (next.provider === 'none' && next.sms_provider === 'none') fail(400, 'Connect a sending service before going live.');
         if (next.provider !== 'none' && !next.from_email) fail(400, 'Add a From address before going live.');
         if (next.provider !== 'none' && !next.postal_address) fail(400, 'Add your postal address before going live. Marketing email must show one.');
@@ -290,8 +295,8 @@ export function adminRoutes(r, app) {
     db.run('INSERT INTO api_keys(brand_id, name, prefix, key_hash, created_at) VALUES(?,?,?,?,?)', brand.id, str(body.name, 80) || 'Website', key.slice(0, 9), sha(key), app.now());
     audit(brand.id, 'key.create', str(body.name, 80));
     return { key };
-  }, { owner: true });
-  r.delete(`${B}/keys/:id`, ({ brand, params }) => { db.run('DELETE FROM api_keys WHERE id = ? AND brand_id = ?', Number(params.id) || 0, brand.id); return { ok: true }; }, { owner: true });
+  }, { owner: true, customerOk: true });
+  r.delete(`${B}/keys/:id`, ({ brand, params }) => { db.run('DELETE FROM api_keys WHERE id = ? AND brand_id = ?', Number(params.id) || 0, brand.id); return { ok: true }; }, { owner: true, customerOk: true });
 
   // ---- dashboard ----
   r.get(`${B}/dashboard`, ({ brand }) => {

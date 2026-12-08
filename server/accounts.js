@@ -3,6 +3,7 @@
 import { fail } from './http.js';
 import { rand, sha, hashPassword } from './crypto.js';
 import { normEmail, validEmail } from './audience.js';
+import { claimHosted } from './hosted.js';
 
 const DAY = 86400e3;
 const str = (v, max) => String(v ?? '').slice(0, max);
@@ -119,6 +120,8 @@ export function accountRoutes(r, app, { startSession, password }) {
       userId = db.insert('INSERT INTO users(email, pass_hash, name, role, all_brands, created_at) VALUES(?,?,?,?,?,?)',
         email, pass, str(body.name || i.name, 80).trim(), 'member', i.all_brands, app.now());
       for (const id of brandIds(app, JSON.parse(i.brands || '[]'))) db.run('INSERT OR IGNORE INTO user_brands(user_id, brand_id) VALUES(?,?)', userId, id);
+      // A paid sign-up: this login now owns that hosted account, unless the plan ended before the login was made.
+      if (!claimHosted(app, i.id, userId)) fail(402, 'This plan has ended. Email hello@ownyouremail.io to start it again.');
     }
     // Single use: claim the link in the same transaction that uses it.
     if (!Number(db.run('UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL', app.now(), i.id).changes)) gone();

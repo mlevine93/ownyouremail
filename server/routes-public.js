@@ -1,4 +1,5 @@
 // Endpoints that the outside world reaches: your website's API calls, sign-up forms, tracking links, unsubscribe, provider webhooks.
+import { brandSuspended } from './hosted.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -67,6 +68,7 @@ export function publicRoutes(r, app) {
     if (!m) fail(401, 'Send your API key as: Authorization: Bearer <key>');
     const k = db.get('SELECT * FROM api_keys WHERE key_hash = ?', sha(m[1]));
     if (!k) fail(401, 'That API key is not valid.');
+    if (brandSuspended(app, k.brand_id)) fail(402, 'This plan has ended, so its keys are paused.');
     db.run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', app.now(), k.id);
     return db.get('SELECT * FROM brands WHERE id = ?', k.brand_id);
   };
@@ -243,7 +245,7 @@ export function publicRoutes(r, app) {
   // Off unless LANDING is "on" or "review", so a self-hosted copy never shows it. "review" also tells search engines to stay away.
   const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
   const landingMode = () => { const v = String(app.cfg.landing ?? process.env.LANDING ?? '').trim().toLowerCase(); return v === 'on' || v === 'review' ? v : ''; };
-  const LANDING_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'";
+  const LANDING_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'";
   const LANDING_SHOTS = ['home.jpg', 'automation.jpg', 'email-editor.jpg', 'outbox.jpg', 'home-phone.jpg', 'email-editor-phone.jpg', 'automation-phone.jpg', 'outbox-phone.jpg'];
   const landingFile = (res, file, type, cache) => {
     const mode = landingMode();

@@ -17,6 +17,7 @@ import { accountRoutes, canSeeBrand } from './accounts.js';
 import { tickBackup, lastBackupAt } from './backup.js';
 import { managedConfig } from './managed.js';
 import { shopifyRoutes, tickShopify } from './shopify.js';
+import { hostedConfig, hostedRoutes, tickHosted, isSuspended, isHostedCustomer, canAddBrand, ownsBrand } from './hosted.js';
 
 // Sign-in problems are logged by a short fingerprint of the address, so the log holds no email addresses.
 const logId = (email) => (email ? 'account ' + sha(email).slice(0, 10) : 'no address');
@@ -70,6 +71,8 @@ export function loadConfig(env = process.env) {
     backupDaily: String(env.BACKUP_DAILY || '').trim().toLowerCase() !== 'off',
     // Included sending through the install's own Resend account (hosted plans). Absent unless MANAGED_RESEND_KEY is set.
     managed: managedConfig(env),
+    // Paid sign-up without anyone setting it up by hand (hosted plans). Absent unless STRIPE_SECRET_KEY is set.
+    hosted: hostedConfig(env),
     backupKeep: Number(env.BACKUP_KEEP) >= 1 && Number(env.BACKUP_KEEP) <= 60 ? Math.floor(Number(env.BACKUP_KEEP)) : 7,
   };
 }
@@ -100,6 +103,7 @@ export function createApp(cfg, overrides = {}) {
     if (!token) return null;
     const s = db.get('SELECT s.*, u.email, u.name, u.role, u.all_brands FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?', sha(token));
     if (!s || s.expires_at < app.now()) return null;
+    if (s.role !== 'owner' && isSuspended(app, s.user_id)) return null; // a hosted plan that ended
     return s;
   };
   const startSession = (res, userId) => {
@@ -132,7 +136,7 @@ export function createApp(cfg, overrides = {}) {
   router.get('/api/session', ({ req }) => {
     const s = session(req);
     const setupNeeded = !db.get('SELECT 1 AS x FROM users LIMIT 1');
-    return { setup_needed: setupNeeded, setup_mode: setupNeeded ? setupMode() : '', signed_in: !!s, csrf: s?.csrf || '', email: s?.email || '', name: s?.name || '', role: s?.role || '', user_id: s?.user_id || 0 };
+    return { setup_needed: setupNeeded, setup_mode: setupNeeded ? setupMode() : '', signed_in: !!s, csrf: s?.csrf || '', email: s?.email || '', name: s?.name || '', role: s?.role || '', user_id: s?.user_id || 0, can_add_brand: canAddBrand(app, s), customer: isHostedCustomer(app, s) };
   }, { public: true });
   router.post('/api/setup', async ({ req, body, res }) => {
     if (db.get('SELECT 1 AS x FROM users LIMIT 1')) fail(403, 'Setup is already done. Sign in instead.');
@@ -170,6 +174,7 @@ export function createApp(cfg, overrides = {}) {
     // password that matches the one on file right now signs in.
     const onFile = db.get('SELECT pass_hash FROM users WHERE id = ?', u.id)?.pass_hash;
     if (onFile !== u.pass_hash && !(onFile && await verifyPassword(String(body.password), onFile) && db.get('SELECT pass_hash FROM users WHERE id = ?', u.id)?.pass_hash === onFile)) fail(401, 'That email and password do not match.');
+    if (u.role !== 'owner' && isSuspended(app, u.id)) fail(402, 'This plan has ended, so the account is paused. Nothing was deleted. Email hello@ownyouremail.io to start it again.');
     return { ok: true, csrf: startSession(res, u.id) };
   }, { public: true, limit: [10, 15 * 60e3] });
   router.post('/api/logout', ({ req, res }) => {
@@ -193,9 +198,13 @@ export function createApp(cfg, overrides = {}) {
   publicRoutes(router, app);
   adminRoutes(router, app);
   shopifyRoutes(router, app, { sendHtml });
+  hostedRoutes(router, app, { sendHtml });
 
   const webRoot = path.join(ROOT, 'web');
   const APP_CSP = "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; frame-src 'self' about:; object-src 'none'; base-uri 'none'; form-action 'self'";
+
+  // Owner-only routes. A few are also open to a paying hosted customer, who runs their own brands (customerOk).
+  const ownerOk = (found, user) => !found.opts.owner || user.role === 'owner' || (!!found.opts.customerOk && isHostedCustomer(app, user));
 
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
@@ -234,7 +243,7 @@ export function createApp(cfg, overrides = {}) {
         if (origin && !sameOrigin(req)) return sendJson(res, 403, { error: 'Request blocked.' });
         if (req.headers['x-csrf'] !== user.csrf) return sendJson(res, 403, { error: 'Your session expired. Reload the page.' });
       }
-      if (found.opts.owner && user.role !== 'owner') return sendJson(res, 403, { error: 'Only the owner can do that.' });
+      if (!ownerOk(found, user)) return sendJson(res, 403, { error: 'Only the owner can do that.' });
     }
     if (req.method !== 'GET' && pathname.startsWith('/api/')) {
       // API calls must be JSON. A plain web form on another site cannot send that, which shuts the door on forged requests,
@@ -249,13 +258,15 @@ export function createApp(cfg, overrides = {}) {
       const again = session(req);
       if (!again || again.user_id !== user.user_id) return sendJson(res, 401, { error: 'Please sign in.' });
       user = again;
-      if (found.opts.owner && user.role !== 'owner') return sendJson(res, 403, { error: 'Only the owner can do that.' });
+      if (!ownerOk(found, user)) return sendJson(res, 403, { error: 'Only the owner can do that.' });
     }
     const ctx = { req, res, params: found.params, query: url.searchParams, body, app, user, ip };
     if (found.params.bid !== undefined) {
       ctx.brand = db.get('SELECT * FROM brands WHERE id = ?', Number(found.params.bid) || 0);
       // A login without access to this brand is told it does not exist, so brand names do not leak either.
       if (!ctx.brand || (!found.opts.public && !canSeeBrand(app, user, ctx.brand.id))) return sendJson(res, 404, { error: 'That brand does not exist.' });
+      // A customer's extra rights reach only the brands they made, never one the owner shared with them.
+      if (found.opts.owner && found.opts.customerOk && user.role !== 'owner' && !ownsBrand(app, user, ctx.brand.id)) return sendJson(res, 403, { error: 'Only the owner can do that.' });
     }
     const result = await found.handler(ctx);
     if (result !== null && !res.writableEnded) sendJson(res, res.statusCode || 200, result ?? { ok: true }); // a handler may set its own status (the health check's 503)
@@ -283,6 +294,7 @@ export function createApp(cfg, overrides = {}) {
       pruneBodies(app);
       tickBackup(app, { background: true });
       tickShopify(app);
+      tickHosted(app).catch((e) => app.log('hosted check failed', e.message));
     } catch (e) {
       app.log('worker tick failed', e.stack || e.message);
     } finally {

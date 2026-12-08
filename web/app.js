@@ -48,7 +48,7 @@ function brandMenu(anchor) {
   menu(anchor, [
     { label: 'Switch brand' },
     ...state.brands.map((b) => ({ label: b.name, icon: avatar(b), href: `#/b/${b.id}/home` })),
-    '-', { label: 'All brands', icon: icon('grid'), href: '#/brands' }, ...(state.role === 'owner' ? [{ label: 'Add a brand', icon: icon('plus'), onclick: newBrandDialog }] : []),
+    '-', { label: 'All brands', icon: icon('grid'), href: '#/brands' }, ...(state.canAddBrand ? [{ label: 'Add a brand', icon: icon('plus'), onclick: newBrandDialog }] : []),
   ]);
 }
 
@@ -179,7 +179,7 @@ async function start() {
   if (m) return joinScreen(root, m[1], start);
   const s = await api('GET', '/api/session');
   if (!s.signed_in) return authScreen(s.setup_needed, s.setup_mode);
-  state.csrf = s.csrf; state.email = s.email; state.name = s.name; state.role = s.role;
+  state.csrf = s.csrf; state.email = s.email; state.name = s.name; state.role = s.role; state.canAddBrand = !!s.can_add_brand; state.customer = !!s.customer;
   await loadBrands();
   window.removeEventListener('hashchange', route);
   window.addEventListener('hashchange', route);
