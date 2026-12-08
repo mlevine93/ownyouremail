@@ -6,10 +6,12 @@ export const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '
 
 // Each filter is "|" then anything but a pipe or brace. Written so a run of pipes with no closing braces is read once,
 // not retried in every possible grouping (that used to freeze the whole app).
-const TAG = /\{\{\s*([^{}|]+?)\s*((?:\|[^{}|]*)*)\s*\}\}/g;
+// Each pattern below reads a stretch of text one way only. Two neighbouring "any spaces" parts, or a lazy part next to
+// one, let a tag with no ending be re-read in every possible split, which can hold the whole app up.
+const TAG = /\{\{([^{}]*)\}\}/g; // the inside is split into name and filters after the match
 const UNSUB_URL_TAG = /\{%\s*unsubscribe_link\s*%\}/g;
-const UNSUB_TAG = /\{%\s*unsubscribe\s*(?:(['"])(.*?)\1)?\s*%\}/g;
-const IF_TAG = /\{%\s*(if|elif|else|endif)\b\s*([^%]*?)\s*%\}/g;
+const UNSUB_TAG = /\{%\s*unsubscribe(?:\s*(['"])(.{0,200}?)\1)?\s*%\}/g;
+const IF_TAG = /\{%\s*(if|elif|else|endif)\b([^%]*)%\}/g;
 
 // {% if event.kind == 'letter' %} ... {% elif event.letter_no %} ... {% else %} ... {% endif %}
 // Supports: a value on its own (true when filled in), ==, !=, not, and, or. Blocks can be nested.
@@ -48,13 +50,13 @@ export function applyConditionals(str, ctx, coded = false) {
     top.branch.parts.push(src.slice(last, m.index));
     last = m.index + m[0].length;
     if (m[1] === 'if') {
-      const node = { branches: [{ cond: m[2], parts: [] }] };
+      const node = { branches: [{ cond: m[2].trim(), parts: [] }] };
       top.branch.parts.push(node);
       stack.push({ node, branch: node.branches[0] });
     } else {
       if (stack.length < 2) return src; // a stray elif/else/endif: leave the text exactly as written
       if (m[1] === 'endif') stack.pop();
-      else { const b = { cond: m[1] === 'else' ? null : m[2], parts: [] }; top.node.branches.push(b); top.branch = b; }
+      else { const b = { cond: m[1] === 'else' ? null : m[2].trim(), parts: [] }; top.node.branches.push(b); top.branch = b; }
     }
   }
   if (stack.length !== 1) return src; // an {% if %} that never closes: leave it alone
@@ -105,7 +107,11 @@ export function renderTags(str, ctx, { escape = true } = {}) {
     .replace(UNSUB_URL_TAG, () => out(ctx.unsubscribe_url || '#'))
     .replace(UNSUB_TAG, (_, _q, label) =>
       escape ? `<a href="${esc(ctx.unsubscribe_url || '#')}">${esc(label || 'Unsubscribe')}</a>` : String(ctx.unsubscribe_url || ''))
-    .replace(TAG, (_, path, filters) => {
+    .replace(TAG, (whole, inside) => {
+      const bar = inside.indexOf('|');
+      const path = (bar < 0 ? inside : inside.slice(0, bar)).trim();
+      if (!path) return whole; // no name: leave the text exactly as written
+      const filters = bar < 0 ? '' : inside.slice(bar);
       // In HTML, a tag's own text may be stored with character codes (always so inside href="…"); the value is escaped again below.
       const v = applyFilters(lookup(ctx, path), escape ? decode(filters) : filters);
       return v == null || typeof v === 'object' ? '' : out(v);
@@ -238,7 +244,7 @@ export function pickSignature(sigs, id) {
   return list.find((s) => Number(id) && Number(s.id) === Number(id)) || list.find((s) => s.is_default) || null;
 }
 // {% signature %} puts in the default signature, {% signature "Name" %} a named one. Works in pasted HTML too.
-const SIG_TAG = /\{%\s*signature\s*(?:(['"])(.*?)\1)?\s*%\}/g;
+const SIG_TAG = /\{%\s*signature(?:\s*(['"])(.{0,200}?)\1)?\s*%\}/g;
 // The name in a tag may be written with character codes ("Pat &amp; Sam"), as rich text stores it. A stored name may hold
 // codes too (names saved by older versions), so that is the second choice.
 function findSignature(list, written) {
