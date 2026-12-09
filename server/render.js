@@ -392,6 +392,9 @@ ${footerHtml(brand, t, marketing)}
 </td></tr></table>
 </body></html>`;
     html = renderTags(html, ctx);
+    // A picture whose address comes from a personal detail ({{ event.image }}) and is empty for this person is left out,
+    // rather than showing a broken picture.
+    html = html.replace(/<div style="margin:4px 0 20px;[^"]*">(?:<a [^>]*>)?<img src="(?:https:\/\/)?"[^>]*>(?:<\/a>)?<\/div>/g, '');
     const foot = [brand.name, brand.postal_address, marketing ? `Unsubscribe: ${ctx.unsubscribe_url || ''}` : ''].filter(Boolean).join('\n');
     html = neuterLinks(html);
     text = blocksText(neuterLinks(renderTags(applySignatureTags(blocks.map((b) => blockTextHtml(b, t)).join('\n\n'), t), ctx))) + '\n\n--\n' + foot;

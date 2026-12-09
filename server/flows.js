@@ -9,6 +9,8 @@ import { cleanSmsBody } from './sms.js';
 import { flowRevenue } from './revenue.js';
 
 const UNIT = { minutes: 60e3, hours: 3600e3, days: 86400e3, weeks: 604800e3 };
+// Where a run waits out a final wait step. Real step ids are letters, digits, "_" and "-" only, so this can never be one.
+const END_WAIT = ':end-wait';
 
 // Locate a step anywhere in the tree and work out what comes after it.
 export function findStep(steps, id, parentNext = null) {
@@ -131,7 +133,7 @@ function advance(app, run) {
   const due = Math.min(now, Number(run.next_at) || now);
   let stepId = run.step_id;
   for (let guard = 0; guard < 200; guard++) {
-    if (!stepId) return finish('done');
+    if (!stepId || stepId === END_WAIT) return finish('done');
     if (flow.exit_event && hasExited(app, flow, run)) {
       return finish('exited', `did "${flow.exit_event}"`);
     }
@@ -140,9 +142,10 @@ function advance(app, run) {
     if (!found) return finish('exited', 'step was removed from the flow');
     const { step, next } = found;
     if (step.type === 'delay') {
-      if (!next) return finish('done');
       const ms = Math.max(0, Number(step.amount) || 0) * (UNIT[step.unit] || UNIT.days);
-      db.run('UPDATE flow_runs SET step_id = ?, next_at = ? WHERE id = ?', next, now + ms, run.id);
+      // A wait at the very end keeps the person in until it is over, so "one at a time" really means a quiet spell.
+      if (!next && !ms) return finish('done');
+      db.run('UPDATE flow_runs SET step_id = ?, next_at = ? WHERE id = ?', next || END_WAIT, now + ms, run.id);
       return;
     }
     if (step.type === 'email') {

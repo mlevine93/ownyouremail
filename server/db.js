@@ -236,6 +236,10 @@ export const MIGRATIONS = [
   CREATE INDEX order_credits_brand ON order_credits(brand_id, ts);
   INSERT OR IGNORE INTO order_credits(event_id, brand_id, message_id, campaign_id, flow_id, step_id, value, currency, touch, ts) ${CREDIT_SELECT};
   `,
+  // When a shop's site last loaded the product-view script. Email links carry the visitor code only for shops that have it.
+  `
+  CREATE TABLE IF NOT EXISTS site_seen(brand_id INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE, host TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(brand_id, host));
+  `,
 ];
 
 export function openDb(file = ':memory:') {

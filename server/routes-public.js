@@ -14,6 +14,7 @@ import { smsSettings, twilioSignatureOk, isStop, isStart, isHelp, normPhone, DEA
 import { esc, themeOf } from './render.js';
 import { backupLinkMatches, sendNewestBackup, markBackupLinkUsed } from './backup.js';
 import { onReport } from './breaker.js';
+import { siteScript, recordSiteEvent, withVisitor, markScriptSeen } from './site.js';
 
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '86400' };
@@ -141,6 +142,28 @@ export function publicRoutes(r, app) {
     }
     return { ok: true, changed: unsubscribe(app, p, 'api') };
   }, { public: true, limit: [600, 60e3] });
+
+  // ---- product views from the shop's site (see site.js) ----
+  r.get('/s/:file', ({ params, req, res }) => {
+    const key = String(params.file).replace(/\.js$/, '');
+    const brand = db.get('SELECT * FROM brands WHERE public_key = ?', key) || fail(404, 'Unknown script.');
+    // Only a load from one of the shop's own pages (the browser names the page) counts as the script being installed.
+    markScriptSeen(app, brand, req.headers.referer);
+    const js = siteScript(app.cfg.publicUrl, brand.public_key);
+    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*', 'Content-Length': Buffer.byteLength(js) });
+    res.end(js);
+    return null;
+  }, { public: true, limit: [600, 60e3] });
+  r.options('/t/v/:key', ({ res }) => { res.writeHead(204, CORS); res.end(); return null; }, { public: true });
+  r.post('/t/v/:key', ({ params, body, res }) => {
+    const brand = db.get('SELECT * FROM brands WHERE public_key = ?', params.key) || fail(404, 'Unknown endpoint.');
+    // The script sends plain text, so the browser asks no permission first; it is JSON all the same.
+    let data = body;
+    if (body.__raw && !body.event) { try { data = JSON.parse(body.__raw.toString('utf8')); } catch { data = {}; } }
+    const out = db.tx(() => recordSiteEvent(app, brand, data && typeof data === 'object' ? data : {}));
+    sendJson(res, 200, { ok: !!out.ok }, CORS);
+    return null;
+  }, { public: true, limit: [300, 60e3] });
 
   // ---- sign-up forms ----
   const formByToken = (token) => db.get('SELECT * FROM forms WHERE token = ?', token) || fail(404, 'This form no longer exists.');
@@ -362,12 +385,15 @@ catch(x){err.textContent=x.message;err.style.display='block';b.disabled=false;}}
     try { url = Buffer.from(String(query.get('u') || ''), 'base64url').toString('utf8'); } catch { /* handled below */ }
     if (!/^https?:\/\//i.test(url) || !app.secrets.verify(params.token + '|' + url, query.get('s'))) fail(400, 'This link is not valid.');
     const m = db.get('SELECT id, brand_id, profile_id, clicked_at, subject FROM messages WHERE token = ?', params.token);
+    let to = url;
     if (m) {
       db.run('UPDATE messages SET clicks = clicks + 1, clicked_at = COALESCE(clicked_at, ?), opened_at = COALESCE(opened_at, ?) WHERE id = ?', app.now(), app.now(), m.id);
       db.run(`INSERT INTO message_events(message_id, brand_id, type, url, ts) VALUES(?,?,'click',?,?)`, m.id, m.brand_id, url.slice(0, 1000), app.now());
       if (m.profile_id && !m.clicked_at) trackEvent(app, m.brand_id, m.profile_id, { name: 'Clicked Email', props: { subject: m.subject, url, message_id: m.id }, dedupe_key: `click:${m.id}` });
+      // A link to the shop's own site carries the visitor code, so the site script can record what they look at.
+      if (m.profile_id) to = withVisitor(app, db.get('SELECT * FROM brands WHERE id = ?', m.brand_id), m.profile_id, url);
     }
-    res.writeHead(302, { Location: url, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    res.writeHead(302, { Location: to, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
     res.end();
     return null;
   }, { public: true, limit: [600, 60e3] });

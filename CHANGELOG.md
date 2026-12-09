@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0 (2026-12-08)
+
+**Product views and browse reminders**
+- New script for the shop's site (Settings → Your website → Product views). It records "Viewed Product" on product pages and "Active on Site" once a visit, only for people who reached the site by clicking one of the brand's emails. Anonymous visitors send nothing.
+- Email links to the shop carry a signed visitor code, but only to a web address whose pages have loaded the script in the last 30 days. Links to other sites never get it. A code works for 60 days and is taken out of the address bar as soon as the page opens.
+- New automation, "Browsed but did not buy": one email 4 hours after a product view, with the product's picture and a link back, skipped if they ordered or started checking out, and at most one a week per person.
+- A wait at the end of an automation now keeps the person in until it is over. With "one at a time", they cannot start it again during that wait.
+
+**Website**
+- The public pages are calmer and shorter: one main button, a plain Klaviyo comparison near the top, the founder note, then pricing. The arcade styling is gone from them; the app itself is unchanged.
+- An email picture whose address comes from a personal detail and is empty for that person is now left out instead of showing as broken.
+- A ready-made automation no longer says it needs your site connected once its event has already arrived.
+
 ## 0.8.1 (2026-12-08)
 
 **Money made per email**

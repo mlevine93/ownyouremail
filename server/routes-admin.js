@@ -290,7 +290,9 @@ export function adminRoutes(r, app) {
 
   r.get(`${B}/dns`, async ({ brand, query }) => checkDomain(brand.from_email, str(query.get('selector'), 40)));
 
-  r.get(`${B}/keys`, ({ brand }) => ({ keys: db.all('SELECT id, name, prefix, created_at, last_used_at FROM api_keys WHERE brand_id = ? ORDER BY id DESC', brand.id), public_key: brand.public_key }));
+  r.get(`${B}/keys`, ({ brand }) => ({ keys: db.all('SELECT id, name, prefix, created_at, last_used_at FROM api_keys WHERE brand_id = ? ORDER BY id DESC', brand.id), public_key: brand.public_key,
+    site_script: `${app.cfg.publicUrl}/s/${brand.public_key}.js`,
+    last_view_at: db.get(`SELECT MAX(ts) AS t FROM events WHERE brand_id = ? AND name = 'Viewed Product'`, brand.id)?.t || null }));
   r.post(`${B}/keys`, ({ brand, body }) => {
     const key = 'mr_' + rand(30);
     db.run('INSERT INTO api_keys(brand_id, name, prefix, key_hash, created_at) VALUES(?,?,?,?,?)', brand.id, str(body.name, 80) || 'Website', key.slice(0, 9), sha(key), app.now());
@@ -919,7 +921,9 @@ export function adminRoutes(r, app) {
     recipes: (() => {
       // Orders and checkouts arrive on their own once Shopify is connected.
       const shop = !!db.get(`SELECT 1 AS x FROM shopify_stores WHERE brand_id = ? AND status = 'connected'`, brand.id);
-      return RECIPES.map((x) => { const t = x.build().trigger; return { key: x.key, name: x.name, about: x.about, needs_site: t?.type === 'event' && !(shop && SHOPIFY_EVENTS.includes(t.event)) }; });
+      // An event that has already arrived at least once needs nothing more set up.
+      const arrived = (e) => !!db.get('SELECT 1 AS x FROM events WHERE brand_id = ? AND name = ? LIMIT 1', brand.id, e);
+      return RECIPES.map((x) => { const t = x.build().trigger; return { key: x.key, name: x.name, about: x.about, needs_site: t?.type === 'event' && !(shop && SHOPIFY_EVENTS.includes(t.event)) && !arrived(t.event) }; });
     })(),
   }));
   r.post(`${B}/flows`, ({ brand, body }) => {

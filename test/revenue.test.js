@@ -126,7 +126,7 @@ test('orders recorded before this release are credited by the upgrade', () => {
   let db = openDb(file);
   // Rewind to the version before money tracking, add old data, then upgrade again.
   db.raw.exec('DROP TABLE order_credits');
-  db.raw.exec(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+  db.raw.exec(`PRAGMA user_version = ${MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE order_credits'))}`);
   const t = Date.UTC(2026, 0, 10);
   const b = db.insert(`INSERT INTO brands(slug, name, public_key, created_at) VALUES('z','Z','pk_z',?)`, t);
   const p = db.insert(`INSERT INTO profiles(brand_id, email, token, created_at, updated_at) VALUES(?, 'a@z.test', 'pt', ?, ?)`, b, t, t);

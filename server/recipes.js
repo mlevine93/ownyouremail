@@ -38,6 +38,31 @@ export const RECIPES = [
     }),
   },
   {
+    key: 'browse', name: 'Browsed but did not buy',
+    about: 'One email 4 hours after someone who came from your emails looks at a product, unless they ordered or started checking out. At most one a week per person. Needs the product-view script on your site.',
+    build: () => ({
+      // No exit on "Placed Order": the check below already skips buyers, and leaving early would end the week-long quiet spell.
+      name: 'Browsed but did not buy', kind: 'marketing', trigger: { type: 'event', event: 'Viewed Product' }, reentry: 'one_at_a_time',
+      steps: [
+        wait(4, 'hours'),
+        { type: 'split', rules: { match: 'all', conditions: [
+          { type: 'event', name: 'Placed Order', op: 'never', days: 1 },
+          { type: 'event', name: 'Started Checkout', op: 'never', days: 1 },
+        ] },
+        yes: [
+          { type: 'email', name: 'Still looking', subject: 'Still thinking about {{ event.name|default:"it" }}?', preheader: '', mode: 'blocks', blocks: [
+            { type: 'text', text: 'Hi {{ first_name|default:"there" }},\n\nYou were looking at {{ event.name|default:"something of ours" }}.\n\n[Add one line on why people love it, or answer the usual question before buying.]' },
+            { type: 'image', src: '{{ event.image }}', alt: '{{ event.name }}', href: '{{ event.url }}', width: 320, align: 'left' },
+            { type: 'button', label: 'Take another look', url: '{{ event.url }}', align: 'left' },
+          ] },
+          // Waiting here keeps this person in the automation for a week, so more browsing does not send more email.
+          wait(7),
+        ],
+        no: [] },
+      ],
+    }),
+  },
+  {
     key: 'thank-you', name: 'Thank you after an order', about: 'One email two days after "Placed Order". Every order gets its own.',
     build: () => ({
       name: 'Thank you after an order', kind: 'marketing', trigger: { type: 'event', event: 'Placed Order' }, reentry: 'always',

@@ -55,6 +55,8 @@ Built in phases so each one can be checked before the next starts. Status words:
 | Date-based triggers (birthday, renewal) without the site sending an event | Next | today the site sends the event on the day |
 | "Wait until" a time of day or weekday | Next | |
 | Revenue attributed to emails | Done 2026-12-08 | last email opened or clicked within 5 days |
+| Product views and a browse reminder automation | Done 2026-12-08 | people who arrived from an email only; script on the shop's site |
+| Recognize visitors who signed up on the site (not from an email click) | Next | forms could hand the visitor code to the script |
 | A/B subject tests | Later | |
 | Amazon SES, Postmark, Mailgun adapters | Later | adapter interface is one function |
 | Importer that reads another tool's API directly | Later | CSV works today |

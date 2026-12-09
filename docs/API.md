@@ -65,6 +65,15 @@ Answer: `{ "brand": { "name": "Acme", "live": true }, "lists": [{ "id": 3, "name
 
 The address behind each Sign-up form. This one may be called from a browser. Send `{ "email": "…", "first_name": "…" }`. With "confirm by email first" switched on, the person is added only after pressing the button in the confirmation email.
 
+## Product views: /s/PUBLIC_KEY.js and POST /t/v/PUBLIC_KEY
+
+Settings → Your website → Product views gives one line to add to every page: `<script src="https://your-address/s/PUBLIC_KEY.js" async></script>`.
+
+- Once a site has loaded the script, email links to that site (the brand's website and its Shopify store) carry a signed `_oye` code for the person who clicked. The script keeps it in that browser and removes it from the address bar.
+- With the code, the script sends `Viewed Product` on product pages (Shopify product data, or `og:type` product) and `Active on Site` once a visit on other pages. Visitors without a code send nothing.
+- `Viewed Product` props: `product_id`, `name`, `url` (must be on the shop's own site), `image` (https only), `price`. The same product counts once an hour; `Active on Site` once a day.
+- Custom sites can send their own: `window.ownYourEmail.track("Viewed Product", { name, url, image, price })`.
+
 ## Limits and errors
 
 | Call | Limit per sender address |
