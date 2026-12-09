@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.0 (2026-12-09)
+
+**Connected apps can send, if you allow it**
+- The Allow screen has a new box, unticked by default: "Also let it schedule campaigns to send." An app can never get this by asking for it; only your tick grants it.
+- With it, an app can schedule an email campaign (`schedule_campaign`) and cancel one (`cancel_campaign`). Each campaign still passes the same pre-send check as the app, needs the audience size it was shown, and goes out no sooner than 30 minutes later.
+- You get an email the moment it is scheduled, with a link to review or cancel it. If that email cannot be queued, the campaign goes back to a draft. Text message campaigns are still scheduled only in the app.
+- Settings marks connections that can schedule sends.
+
+**Public page**
+- The home page now speaks to small businesses and solo founders, with Shopify listed as one connection rather than the headline.
+
 ## 0.13.0 (2026-12-09)
 
 **Connected apps (Claude, ChatGPT and others)**

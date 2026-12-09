@@ -31,11 +31,11 @@ async function setup() {
 
 const form = (o) => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o).toString() });
 
-async function connect(t, scope = 'read draft') {
+async function connect(t, scope = 'read draft', extra = {}) {
   const reg = await (await fetch(t.base + '/oauth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }) })).json();
   const verifier = crypto.randomBytes(32).toString('base64url');
   const q = { response_type: 'code', client_id: reg.client_id, redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state: 'xyz', scope, resource: 'https://mail.example.test/mcp' };
-  const allow = await fetch(t.base + '/oauth/authorize', { ...form({ ...q, csrf: t.csrf(), decision: 'allow' }), headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: t.cookie(), Origin: t.base }, redirect: 'manual' });
+  const allow = await fetch(t.base + '/oauth/authorize', { ...form({ ...q, ...extra, csrf: t.csrf(), decision: 'allow' }), headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: t.cookie(), Origin: t.base }, redirect: 'manual' });
   const back = new URL(allow.headers.get('location'));
   return { reg, verifier, q, back };
 }
@@ -172,5 +172,55 @@ test('connector: a member\'s token reaches only that member\'s brands', async ()
     const brands = (await tool(call, 'list_brands', {})).structuredContent.brands;
     assert.deepEqual(brands.map((b) => b.name), ['Other']);
     assert.equal((await tool(call, 'list_campaigns', { brand_id: t.brandId })).isError, true);
+  } finally { await t.inst.stop(); }
+});
+
+test('connector: sending only with the person\'s tick, 30 minutes out, with a cancel email', async () => {
+  const t = await setup();
+  try {
+    // Asking for "send" is not enough: without the tick the connection gets read and draft only.
+    const asked = await tokens(t, await connect(t, 'read draft send'));
+    assert.equal(asked.body.scope, 'read draft');
+    const noSend = rpc(t, asked.body.access_token);
+    const d = (await tool(noSend, 'draft_campaign', { brand_id: t.brandId, name: 'Friday', subject: 'Fresh batch Friday', blocks: [{ type: 'text', text: 'Hi there, the Friday batch is ready.' }], audience: { all: true } })).structuredContent;
+    const refused = await tool(noSend, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id });
+    assert.equal(refused.isError, true); assert.match(refused.content[0].text, /schedule campaigns to send/);
+    assert.equal(t.app.db.get('SELECT status FROM campaigns WHERE id = ?', d.campaign_id).status, 'draft');
+
+    // Asking for sending alone gets drafts, not reading too.
+    assert.equal((await tokens(t, await connect(t, 'send'))).body.scope, 'draft');
+    // The Allow screen offers the box, unticked.
+    const c = await connect(t, 'read draft', { allow_send: '1' });
+    const shown = await (await fetch(t.base + `/oauth/authorize?${new URLSearchParams(c.q)}`, { headers: { Cookie: t.cookie() } })).text();
+    assert.match(shown, /name="allow_send" value="1" form="allow"/); assert.doesNotMatch(shown, /checked/);
+    const tk = await tokens(t, c);
+    assert.equal(tk.body.scope, 'read draft send');
+    const call = rpc(t, tk.body.access_token);
+
+    // The audience it was told about must still be the audience.
+    const moved = await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id, expected_recipients: 4 });
+    assert.equal(moved.isError, true); assert.match(moved.content[0].text, /audience changed/);
+    // Asked for now: it still waits 30 minutes, and the login is emailed a cancel link.
+    const before = t.app.now();
+    const s = (await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id, expected_recipients: 5, send_at: new Date(before).toISOString() })).structuredContent;
+    assert.equal(s.status, 'scheduled'); assert.equal(s.recipients, 5);
+    const row = t.app.db.get('SELECT status, scheduled_at FROM campaigns WHERE id = ?', d.campaign_id);
+    assert.equal(row.status, 'scheduled'); assert.equal(row.scheduled_at, before + 30 * 60e3);
+    const notice = t.app.db.get(`SELECT * FROM messages WHERE kind = 'test' ORDER BY id DESC LIMIT 1`);
+    assert.equal(notice.to_email, 'owner@example.com');
+    assert.match(notice.text, /Claude scheduled "Friday" for Acme/); assert.match(notice.text, /#\/b\/\d+\/campaigns\/\d+/);
+    assert.ok(t.app.db.get(`SELECT 1 AS x FROM audit WHERE action = 'connector.scheduled'`));
+    // A later time is kept as asked.
+    await tool(call, 'cancel_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id });
+    assert.equal(t.app.db.get('SELECT status FROM campaigns WHERE id = ?', d.campaign_id).status, 'draft');
+    const later = before + 5 * 3600e3;
+    await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id, expected_recipients: 5, send_at: new Date(later).toISOString() });
+    assert.equal(t.app.db.get('SELECT scheduled_at FROM campaigns WHERE id = ?', d.campaign_id).scheduled_at, later);
+    // The pre-send rules still apply: placeholder text cannot be scheduled.
+    const bad = (await tool(call, 'draft_campaign', { brand_id: t.brandId, subject: 'Hi', blocks: [{ type: 'text', text: 'Hello. [Write your news here]' }] })).structuredContent;
+    assert.equal((await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: bad.campaign_id, expected_recipients: 5 })).isError, true);
+    // Settings shows which connections can send.
+    const list = await t.web('GET', '/api/admin/connections');
+    assert.ok(list.body.connections.some((g) => g.scope === 'read draft send'));
   } finally { await t.inst.stop(); }
 });

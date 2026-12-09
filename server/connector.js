@@ -1,18 +1,25 @@
 // Connected apps: Claude, ChatGPT and other assistants reach a login's brands through one MCP endpoint (/mcp),
 // signed in with OAuth 2.1 (dynamic client registration, PKCE S256, no client secrets).
 // What a connected app can do is fixed here: read results and people, write DRAFT campaigns, send one test to the
-// login's own address. It can never approve, schedule or send a campaign, delete anything or touch settings.
+// login's own address. Scheduling a campaign to send needs the 'send' permission, which is only given when the person ticks
+// it on the Allow screen; it then goes out no sooner than 30 minutes later and the login is emailed a link to cancel it.
+// It can never delete anything or touch settings. The approve route's own checks (pre-send check, audience, placeholders)
+// and the bounce/complaint breaker still apply to anything it schedules.
 // Every tool goes through the same admin route a person would use, so the same checks and brand access apply.
 import crypto from 'node:crypto';
 import { fail, createLimiter } from './http.js';
 import { rand, sha } from './crypto.js';
 import { canSeeBrand } from './accounts.js';
 import { isSuspended } from './hosted.js';
+import { enqueue } from './sender.js';
+import { isSuppressed } from './audience.js';
 
 const CODE_MS = 10 * 60e3;
 const ACCESS_MS = 3600e3;
 const REFRESH_MS = 60 * 86400e3;
-const SCOPES = ['read', 'draft'];
+const SCOPES = ['read', 'draft']; // what an app gets by default
+const ALL_SCOPES = [...SCOPES, 'send']; // 'send' only when the person ticks it on the Allow screen
+const SEND_DELAY_MS = 30 * 60e3;
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const str = (v, max = 300) => String(v ?? '').slice(0, max);
@@ -28,8 +35,8 @@ export function okRedirect(uri) {
     return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
   } catch { return false; }
 }
-// No scope asked for means both; a scope asked for that we do not know is refused, never widened.
-const cleanScope = (s) => { const ask = String(s || '').split(/\s+/).filter(Boolean); if (!ask.length) return SCOPES.join(' '); return ask.every((x) => SCOPES.includes(x)) ? [...new Set(ask)].join(' ') : ''; };
+// No scope asked for means read and draft; a scope asked for that we do not know is refused, never widened.
+const cleanScope = (s) => { const ask = String(s || '').split(/\s+/).filter(Boolean); if (!ask.length) return SCOPES.join(' '); return ask.every((x) => ALL_SCOPES.includes(x)) ? [...new Set(ask)].join(' ') : ''; };
 const pkce = (verifier) => crypto.createHash('sha256').update(String(verifier)).digest('base64url');
 const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 
@@ -41,7 +48,7 @@ export function connectorRoutes(r, app, { session, sendHtml, sameOrigin, version
   const oauthError = (res, status, error, description) => { res.statusCode = status; return { error, error_description: description }; };
 
   // ---- discovery ----
-  const protectedResource = ({ res }) => { cors(res); return { resource, authorization_servers: [base], scopes_supported: SCOPES, bearer_methods_supported: ['header'], resource_name: 'Own Your Email' }; };
+  const protectedResource = ({ res }) => { cors(res); return { resource, authorization_servers: [base], scopes_supported: ALL_SCOPES, bearer_methods_supported: ['header'], resource_name: 'Own Your Email' }; };
   r.get('/.well-known/oauth-protected-resource', protectedResource, { public: true });
   r.get('/.well-known/oauth-protected-resource/mcp', protectedResource, { public: true });
   const authServer = ({ res }) => {
@@ -49,7 +56,7 @@ export function connectorRoutes(r, app, { session, sendHtml, sameOrigin, version
     return {
       issuer: base, authorization_endpoint: `${base}/oauth/authorize`, token_endpoint: `${base}/oauth/token`, registration_endpoint: `${base}/oauth/register`,
       response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256'],
-      token_endpoint_auth_methods_supported: ['none'], scopes_supported: SCOPES, service_documentation: `${base}/welcome`,
+      token_endpoint_auth_methods_supported: ['none'], scopes_supported: ALL_SCOPES, service_documentation: `${base}/welcome`,
     };
   };
   r.get('/.well-known/oauth-authorization-server', authServer, { public: true });
@@ -88,8 +95,10 @@ export function connectorRoutes(r, app, { session, sendHtml, sameOrigin, version
     if (q.response_type !== 'code') return { problem: 'This app asked to sign in in a way Own Your Email does not support.' };
     if (q.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(String(q.code_challenge || ''))) return { problem: 'This app did not send the security check Own Your Email needs (PKCE).' };
     if (q.resource && ![resource, base].includes(String(q.resource).replace(/\/+$/, ''))) return { problem: 'This app asked for access to a different server.' };
-    const scope = cleanScope(q.scope);
-    if (!scope) return { problem: 'This app asked for access Own Your Email does not offer.' };
+    const asked = cleanScope(q.scope);
+    if (!asked) return { problem: 'This app asked for access Own Your Email does not offer.' };
+    // Sending is never granted because an app asked for it, only by the person's own tick (see the POST below).
+    const scope = asked.split(' ').filter((s) => s !== 'send').join(' ') || 'draft'; // asked for sending only: offer drafts and the box, nothing more
     return { client, redirect, back, scope, challenge: String(q.code_challenge) };
   };
   const redirectTo = (res, to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); return null; };
@@ -109,13 +118,16 @@ export function connectorRoutes(r, app, { session, sendHtml, sameOrigin, version
     const writes = rq.scope.includes('draft');
     const reads = rq.scope.includes('read');
     const host = new URL(rq.redirect).host;
+    const sendBox = writes ? `<label style="display:flex;gap:10px;align-items:flex-start;padding:12px;border:2px solid #1d1d1b;border-radius:8px;margin:0 0 12px"><input type="checkbox" name="allow_send" value="1" form="allow" style="margin-top:4px;width:18px;height:18px">
+<span><b>Also let it schedule campaigns to send.</b> Off unless you tick it. Each one still has to pass the pre-send check, goes out no sooner than 30 minutes later, and you get an email with a link to cancel it.</span></label>` : '';
     return page(res, `Connect ${rq.client.name}?`, `
 <p><b>${esc(rq.client.name)}</b> wants to use your Own Your Email account (${esc(user.email)}), for every brand this login can see.</p>
 <p style="margin:0 0 4px">It will be able to:</p><ul style="margin:0 0 12px;padding-left:20px">${reads ? '<li>Read your brands, lists, people, campaigns and their results</li>' : ''}${writes ? '<li>Write and edit draft campaigns</li><li>Send a test email to your own address</li>' : ''}</ul>
-<p style="margin:0 0 4px">It will never be able to:</p><ul style="margin:0 0 12px;padding-left:20px"><li>Approve or send a campaign. You do that yourself, in the app.</li><li>Delete anything or change settings</li></ul>
+<p style="margin:0 0 4px">It will never be able to:</p><ul style="margin:0 0 12px;padding-left:20px">${sendBox ? '' : '<li>Send a campaign</li>'}<li>Delete anything or change settings</li></ul>
+${sendBox}
 <p style="font-size:14px;color:#555">After you allow it, you go back to <b>${esc(host)}</b>. You can disconnect it any time in Settings.</p>
-<form method="post" action="/oauth/authorize" style="display:flex;gap:10px;margin-top:16px">
-${Object.entries({ ...q, _again: '' }).filter(([k]) => k !== '_again').map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')}
+<form id="allow" method="post" action="/oauth/authorize" style="display:flex;gap:10px;margin-top:16px">
+${Object.entries({ ...q, _again: '' }).filter(([k]) => k !== '_again' && k !== 'allow_send').map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')}
 <input type="hidden" name="csrf" value="${esc(user.csrf)}">
 <button style="${btn};background:#f6d55c" name="decision" value="allow" type="submit">Allow</button>
 <button style="${btn};background:#fff" name="decision" value="deny" type="submit">Cancel</button></form>`, new URL(rq.redirect).origin) ?? null;
@@ -127,11 +139,12 @@ ${Object.entries({ ...q, _again: '' }).filter(([k]) => k !== '_again').map(([k, 
     const rq = readRequest(body);
     if (rq.problem) return page(res, 'This link does not work', `<p>${esc(rq.problem)}</p>`) ?? null;
     if (body.decision !== 'allow') return redirectTo(res, rq.back({ error: 'access_denied' }));
+    const scope = body.allow_send === '1' && rq.scope.includes('draft') ? `${rq.scope} send` : rq.scope;
     const code = rand(32);
     db.run('DELETE FROM oauth_codes WHERE expires_at < ?', app.now());
     db.run('INSERT INTO oauth_codes(code_hash, client_id, user_id, scope, redirect_uri, challenge, expires_at) VALUES(?,?,?,?,?,?,?)',
-      sha(code), rq.client.id, user.user_id, rq.scope, rq.redirect, rq.challenge, app.now() + CODE_MS);
-    db.run('INSERT INTO audit(brand_id, action, detail, ts) VALUES(NULL,?,?,?)', 'connector.allowed', str(`${rq.client.name} for ${user.email}`, 500), app.now());
+      sha(code), rq.client.id, user.user_id, scope, rq.redirect, rq.challenge, app.now() + CODE_MS);
+    db.run('INSERT INTO audit(brand_id, action, detail, ts) VALUES(NULL,?,?,?)', 'connector.allowed', str(`${rq.client.name} for ${user.email}${scope.includes('send') ? ', allowed to send' : ''}`, 500), app.now());
     return redirectTo(res, rq.back({ code, iss: base }));
   }, { public: true, limit: [30, 15 * 60e3] });
 
@@ -182,8 +195,8 @@ ${Object.entries({ ...q, _again: '' }).filter(([k]) => k !== '_again').map(([k, 
   const tokenUser = (req) => {
     const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || ''));
     if (!m) return null;
-    const t = db.get(`SELECT t.grant_id, t.expires_at, t.scope, g.client_id, u.id AS user_id, u.email, u.name, u.role, u.all_brands
-      FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id WHERE t.token_hash = ? AND t.kind = 'access'`, sha(m[1]));
+    const t = db.get(`SELECT t.grant_id, t.expires_at, t.scope, g.client_id, c.name AS client_name, u.id AS user_id, u.email, u.name, u.role, u.all_brands
+      FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id JOIN oauth_clients c ON c.id = g.client_id WHERE t.token_hash = ? AND t.kind = 'access'`, sha(m[1]));
     if (!t || t.expires_at < app.now()) return null;
     if (t.role !== 'owner' && isSuspended(app, t.user_id)) return null;
     db.run('UPDATE oauth_grants SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)', app.now(), t.grant_id, app.now() - 60e3);
@@ -295,6 +308,41 @@ ${Object.entries({ ...q, _again: '' }).filter(([k]) => k !== '_again').map(([k, 
       const r = await call(u, 'POST', `/api/admin/b/${b}/test-send`, { content: d.campaign, to: u.email, marketing: true });
       return { sent_to: u.email, status: r.message?.status, note: r.message?.status === 'dry' ? 'The brand is in test mode, so the test was written to the Outbox instead of emailed.' : r.message?.reason || '' };
     } },
+    { name: 'schedule_campaign', title: 'Schedule a campaign to send', description: 'Approves a campaign and schedules it to send to its whole audience. It must pass the pre-send check. It goes out no sooner than 30 minutes from now, and the login is emailed a link to cancel it. Only for connections allowed to send.',
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }, scope: 'send',
+      props: { ...C_ID, expected_recipients: { type: 'integer', description: 'The audience_size check_campaign showed. If the audience has changed since, nothing is scheduled.' }, send_at: { type: 'string', description: 'Optional ISO date and time. Anything sooner than 30 minutes from now becomes 30 minutes from now.' } }, required: ['brand_id', 'campaign_id', 'expected_recipients'], run: async (u, a) => {
+        const b = bid(a); const c = cid(a);
+        if (!Number.isInteger(a.expected_recipients) || a.expected_recipients < 1) fail(400, 'expected_recipients must be the audience_size number from check_campaign.');
+        const d = await call(u, 'GET', `/api/admin/b/${b}/campaigns/${c}`);
+        // Texts can go live without an email service, so their cancel email might never leave. They are scheduled in the app.
+        if (d.campaign.channel !== 'email') fail(400, 'Text message campaigns are scheduled in the app.');
+        const asked = a.send_at ? Date.parse(String(a.send_at)) : NaN;
+        if (a.send_at && !Number.isFinite(asked)) fail(400, 'send_at must be an ISO date and time, like 2026-12-12T15:00:00Z.');
+        const when = Math.max(Number.isFinite(asked) ? asked : 0, app.now() + SEND_DELAY_MS);
+        const brand = db.get('SELECT id, name, live FROM brands WHERE id = ?', b);
+        // The cancel email must be able to reach this login, or nobody hears about the send in time.
+        if (brand.live && isSuppressed(app, b, u.email)) fail(400, `Your own address (${u.email}) is on this brand's never-email list, so the cancel email could not reach you. Schedule it in the app instead.`);
+        const out = await call(u, 'POST', `/api/admin/b/${b}/campaigns/${c}/approve`, { expected: a.expected_recipients, when });
+        // Tell the login at once, with the way to stop it. Sent like a test: straight to them, never to the audience.
+        // shortcut: a crash between the approve above and this queue would leave it scheduled without the email; the 30 minutes and the app's own list still show it.
+        const link = reviewLink(b, c);
+        try {
+          const at = new Date(when).toUTCString();
+          const lines = [`${u.client_name} scheduled "${d.campaign.name}" for ${brand.name}.`, `It goes to ${out.recipients} ${out.recipients === 1 ? 'person' : 'people'} at ${at}${brand.live ? '' : ' (test mode: written to the Outbox, nothing reaches anyone)'}.`, 'To stop it, open the link below and press Cancel before then.'];
+          db.tx(() => {
+            enqueue(app, { brand_id: b, kind: 'test', to_email: u.email, subject: `Scheduled to send: ${str(d.campaign.subject, 150)}`,
+              html: `<div style="font:16px/1.5 system-ui,sans-serif;color:#1d1d1b">${lines.map((l) => `<p>${esc(l)}</p>`).join('')}<p><a href="${esc(link)}">Review or cancel it</a></p></div>`,
+              text: `${lines.join('\n\n')}\n\nReview or cancel it: ${link}` });
+            db.run('INSERT INTO audit(brand_id, action, detail, ts) VALUES(?,?,?,?)', b, 'connector.scheduled', str(`${d.campaign.name} by ${u.client_name} for ${u.email}`, 500), app.now());
+          });
+        } catch (e) { await call(u, 'POST', `/api/admin/b/${b}/campaigns/${c}/cancel`); throw e; } // no cancel email, no send
+        return { campaign_id: c, status: 'scheduled', recipients: out.recipients, sends_at: new Date(when).toISOString(), live: out.live, cancel_link: link, note: `Scheduled. ${u.email} was emailed a link to cancel it.` };
+      } },
+    { name: 'cancel_campaign', title: 'Cancel a scheduled campaign', description: 'Stops a scheduled or sending campaign. A scheduled one goes back to a draft; one already sending stops where it is.',
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }, scope: 'send', props: C_ID, required: ['brand_id', 'campaign_id'], run: async (u, a) => {
+        await call(u, 'POST', `/api/admin/b/${bid(a)}/campaigns/${cid(a)}/cancel`);
+        return { campaign_id: cid(a), cancelled: true };
+      } },
   ];
   const toolList = TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, annotations: { title: t.title, ...t.annotations },
     inputSchema: { type: 'object', properties: t.props, ...(t.required ? { required: t.required } : {}), additionalProperties: false } }));
@@ -320,14 +368,14 @@ ${Object.entries({ ...q, _again: '' }).filter(([k]) => k !== '_again').map(([k, 
       case 'initialize':
         return ok({ protocolVersion: PROTOCOLS.includes(p.protocolVersion) ? p.protocolVersion : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'own-your-email', title: 'Own Your Email', version },
-          instructions: 'Own Your Email is email marketing for small shops. Use list_brands first to get brand ids. You can read results and people, and write draft campaigns. You cannot send a campaign: give the owner the review_link so they approve it themselves.' });
+          instructions: `Own Your Email is email marketing for small businesses. Use list_brands first to get brand ids. You can read results and people, and write draft campaigns. ${user.scope.includes('send') ? 'This connection may also schedule a campaign with schedule_campaign: only do that when the owner clearly asks you to send it, after check_campaign shows nothing to fix; pass its audience_size as expected_recipients. It goes out 30 minutes later at the earliest, and the owner is emailed a cancel link.' : 'This connection cannot send a campaign: give the owner the review_link so they approve it themselves.'}` });
       case 'ping': return ok({});
       case 'tools/list': return ok({ tools: toolList });
       case 'tools/call': {
         const tool = TOOLS.find((t) => t.name === p.name);
         if (!tool) return err(-32602, `There is no tool called ${str(p.name, 60)}.`);
         const need = tool.scope || 'read';
-        if (!user.scope.split(' ').includes(need)) return ok({ content: [{ type: 'text', text: `This connection was not allowed to ${need === 'read' ? 'read' : 'write drafts'}. Disconnect it in Settings and connect again to allow it.` }], isError: true });
+        if (!user.scope.split(' ').includes(need)) return ok({ content: [{ type: 'text', text: `This connection was not allowed to ${{ read: 'read', draft: 'write drafts', send: 'schedule campaigns to send' }[need]}. Disconnect it in Settings and connect again${need === 'send' ? ', ticking "Also let it schedule campaigns to send"' : ''} to allow it.` }], isError: true });
         // The test-send route's own hourly limit is per request in the app; here it is per connection.
         if (tool.name === 'send_test' && !limiter(`send_test:${user.grant_id}`, 20, 3600e3, app.now())) return ok({ content: [{ type: 'text', text: 'That is 20 tests this hour. Try again later.' }], isError: true });
         const args = p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments) ? p.arguments : {};
