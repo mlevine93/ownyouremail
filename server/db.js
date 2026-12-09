@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { CREDIT_SELECT } from './revenue.js';
 
 // Each entry runs once, in order. Never edit an entry after release: add a new one.
 export const MIGRATIONS = [
@@ -223,6 +224,17 @@ export const MIGRATIONS = [
   CREATE TABLE hosted_brands(
     brand_id INTEGER PRIMARY KEY REFERENCES brands(id) ON DELETE CASCADE,
     account_id INTEGER NOT NULL REFERENCES hosted_accounts(id) ON DELETE CASCADE);
+  `,
+  `
+  CREATE TABLE order_credits(
+    event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+    brand_id INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+    message_id INTEGER, campaign_id INTEGER, flow_id INTEGER, step_id TEXT,
+    value REAL NOT NULL, currency TEXT NOT NULL DEFAULT '', touch TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL);
+  CREATE INDEX order_credits_campaign ON order_credits(campaign_id) WHERE campaign_id IS NOT NULL;
+  CREATE INDEX order_credits_flow ON order_credits(flow_id, step_id) WHERE flow_id IS NOT NULL;
+  CREATE INDEX order_credits_brand ON order_credits(brand_id, ts);
+  INSERT OR IGNORE INTO order_credits(event_id, brand_id, message_id, campaign_id, flow_id, step_id, value, currency, touch, ts) ${CREDIT_SELECT};
   `,
 ];
 

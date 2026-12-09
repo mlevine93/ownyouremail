@@ -18,6 +18,7 @@ import { previewImport, importPeopleInChunks, importSuppressions, toCsv } from '
 import { checkDomain } from './dns-check.js';
 import { lintCampaign, checkCampaignBeforeSend } from './linter.js';
 import { RECIPES } from './recipes.js';
+import { brandRevenue } from './revenue.js';
 const SHOPIFY_EVENTS = ['Placed Order', 'Started Checkout'];
 import { exportBrand, importBrand } from './portable.js';
 import { canSeeBrand, grantBrand } from './accounts.js';
@@ -323,7 +324,7 @@ export function adminRoutes(r, app) {
       approved_campaigns: db.get('SELECT COUNT(*) AS n FROM campaigns WHERE brand_id = ? AND approved_at IS NOT NULL', brand.id).n,
     };
     return {
-      messages: m, people: p, unsubscribed: unsub, daily, recent, counts, today: Math.floor(now / DAY),
+      messages: m, people: p, unsubscribed: unsub, daily, recent, counts, today: Math.floor(now / DAY), money: brandRevenue(app, brand.id, since),
       checklist: [
         { key: 'identity', done: !!(brand.from_email && brand.postal_address), label: 'Add your From address and postal address', to: 'settings' },
         { key: 'people', done: p.total > 0, label: 'Bring in your people', to: 'people' },
@@ -912,7 +913,8 @@ export function adminRoutes(r, app) {
       const o = flowOut(f);
       let emails = 0;
       walkSteps(o.steps, (s) => { if (s.type === 'email' || s.type === 'sms') emails++; });
-      return { ...o, steps: undefined, emails, stats: flowStats(app, f).runs };
+      const st = flowStats(app, f);
+      return { ...o, steps: undefined, emails, stats: st.runs, money: st.money };
     }),
     recipes: (() => {
       // Orders and checkouts arrive on their own once Shopify is connected.

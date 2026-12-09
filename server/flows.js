@@ -6,6 +6,7 @@ import { enqueue, hasExited } from './sender.js';
 import { rand } from './crypto.js';
 import { cleanBlocks } from './render.js';
 import { cleanSmsBody } from './sms.js';
+import { flowRevenue } from './revenue.js';
 
 const UNIT = { minutes: 60e3, hours: 3600e3, days: 86400e3, weeks: 604800e3 };
 
@@ -187,5 +188,5 @@ export function flowStats(app, flow) {
   const waiting = app.db.all(`SELECT step_id, COUNT(*) AS n FROM flow_runs WHERE flow_id = ? AND status = 'active' GROUP BY step_id`, flow.id);
   const runs = app.db.get(
     `SELECT COUNT(*) AS total, SUM(status = 'active') AS active, SUM(status = 'done') AS done, SUM(status = 'exited') AS exited FROM flow_runs WHERE flow_id = ?`, flow.id);
-  return { steps: Object.fromEntries(rows.map((r) => [r.step_id, r])), waiting: Object.fromEntries(waiting.map((w) => [w.step_id, w.n])), runs };
+  return { steps: Object.fromEntries(rows.map((r) => [r.step_id, r])), waiting: Object.fromEntries(waiting.map((w) => [w.step_id, w.n])), runs, money: flowRevenue(app, flow) };
 }

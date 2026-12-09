@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 (2026-12-08)
+
+**Money made per email**
+- Each order ("Placed Order" with an amount) is credited to the last campaign or automation email the buyer opened or clicked in the 5 days before buying. Each order counts once. Practice runs, test emails and texts never get credit.
+- Shown as "Money made" on the campaign list, each campaign's page, the automation list and each email in an automation, and as "Money from email" on the home page for the last 30 days, next to all orders.
+- The credit is saved when the order arrives, so it stays when old open and click records are cleared after a year. Orders already recorded are credited once, on upgrade.
+
 ## 0.8.0 (2026-12-08)
 
 **Open source**

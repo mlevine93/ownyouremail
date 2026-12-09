@@ -54,7 +54,7 @@ Built in phases so each one can be checked before the next starts. Status words:
 | MMS (pictures in texts) | Later | |
 | Date-based triggers (birthday, renewal) without the site sending an event | Next | today the site sends the event on the day |
 | "Wait until" a time of day or weekday | Next | |
-| Revenue attributed to emails | Next | events already carry a value |
+| Revenue attributed to emails | Done 2026-12-08 | last email opened or clicked within 5 days |
 | A/B subject tests | Later | |
 | Amazon SES, Postmark, Mailgun adapters | Later | adapter interface is one function |
 | Importer that reads another tool's API directly | Later | CSV works today |

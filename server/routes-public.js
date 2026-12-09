@@ -343,6 +343,13 @@ catch(x){err.textContent=x.message;err.style.display='block';b.disabled=false;}}
       if (!m.opened_at) {
         db.run(`INSERT INTO message_events(message_id, brand_id, type, ts) VALUES(?,?,'open',?)`, m.id, m.brand_id, app.now());
         if (m.profile_id) trackEvent(app, m.brand_id, m.profile_id, { name: 'Opened Email', props: { subject: m.subject, message_id: m.id }, dedupe_key: `open:${m.id}` });
+      } else {
+        // A reopen, so an order soon after it is credited to this email. Within the hour the latest reopen just
+        // moves to now (one row per hour at most); the first open keeps its own time.
+        const last = db.get(`SELECT id, ts, (SELECT COUNT(*) FROM message_events WHERE message_id = ? AND type = 'open') AS n
+          FROM message_events WHERE message_id = ? AND type = 'open' ORDER BY ts DESC, id DESC LIMIT 1`, m.id, m.id);
+        if (last && last.n > 1 && last.ts > app.now() - 3600e3) db.run('UPDATE message_events SET ts = ? WHERE id = ?', app.now(), last.id);
+        else db.run(`INSERT INTO message_events(message_id, brand_id, type, ts) VALUES(?,?,'open',?)`, m.id, m.brand_id, app.now());
       }
     }
     res.writeHead(200, { 'Content-Type': 'image/gif', 'Content-Length': GIF.length, 'Cache-Control': 'no-store, private' });

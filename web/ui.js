@@ -206,6 +206,17 @@ export const num = (n) => Number(n || 0).toLocaleString('en-US');
 export const count = (n, one, many) => `${num(n)} ${Number(n) === 1 ? one : many || one + 's'}`;
 export const people = (n) => count(n, 'person', 'people');
 export const pct = (a, b) => (b ? Math.round((100 * (a || 0)) / b) + '%' : '–');
+// Money in the shop's own currency (from its orders), dollars when unknown. Whole amounts from 1,000 up.
+export const money = (v, cur) => {
+  const n = Number(v || 0);
+  const digits = Math.abs(n) >= 1000 || Number.isInteger(n) ? 0 : 2;
+  // Orders in more than one currency: show the plain total and say so, rather than a wrong symbol.
+  if (cur === 'mixed') return n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) + ' (mixed currencies)';
+  try { return n.toLocaleString('en-US', { style: 'currency', currency: /^[A-Z]{3}$/.test(cur || '') ? cur : 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits }); }
+  catch { return '$' + n.toFixed(digits); }
+};
+// "Money made" for one email, campaign or automation: credited orders, the last email opened or clicked within 5 days.
+export const MONEY_HELP = 'Orders placed within 5 days of opening or clicking this email. Each order counts once, for the last email the buyer opened or clicked.';
 export const when = (ts) => (ts ? new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '–');
 export const day = (ts) => (ts ? new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '–');
 export function ago(ts) {

@@ -1,4 +1,4 @@
-import { pv, h, fill, api, B, state, toast, act, modal, menu, confirmBox, field, input, select, check, pill, empty, pagehead, num, pct, when, ago, link, go, icon, setDirty, count, people } from '../ui.js';
+import { pv, h, fill, api, B, state, toast, act, modal, menu, confirmBox, field, input, select, check, pill, empty, pagehead, num, pct, when, ago, link, go, icon, setDirty, count, people, money, MONEY_HELP } from '../ui.js';
 import { emailEditor, smsEditor, rulesBuilder } from '../components.js';
 import { rerender } from '../app.js';
 
@@ -48,12 +48,13 @@ export async function campaignsPage() {
   return h('div', { class: 'stack' },
     pagehead('Campaigns', 'One-off emails or texts to a list or segment, such as a newsletter. Nothing sends until you approve it.', newBtn),
     campaigns.length ? h('div', { class: 'card flush' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, 'Campaign'), h('th', {}, 'Status'), h('th', { class: 'num' }, 'Recipients'), h('th', { class: 'num' }, 'Opened'), h('th', { class: 'num' }, 'Clicked'), h('th', {}, 'When'))),
+      h('thead', {}, h('tr', {}, h('th', {}, 'Campaign'), h('th', {}, 'Status'), h('th', { class: 'num' }, 'Recipients'), h('th', { class: 'num' }, 'Opened'), h('th', { class: 'num' }, 'Clicked'), h('th', { class: 'num', title: MONEY_HELP }, 'Money made'), h('th', {}, 'When'))),
       h('tbody', {}, campaigns.map((c) => {
         const s = c.stats; const out = (s.sent || 0) + (s.dry || 0);
         return h('tr', { class: 'click', tabindex: '0', onclick: () => go(`/b/${state.brand.id}/campaigns/${c.id}`), onkeydown: (e) => { if (e.key === 'Enter') go(`/b/${state.brand.id}/campaigns/${c.id}`); } },
           h('td', {}, h('b', {}, c.name), h('small', { style: { display: 'block' } }, c.channel === 'sms' ? 'Text: ' + (c.sms_body || 'not written yet').slice(0, 70) : c.subject || 'No subject yet')), h('td', {}, pill(c.status, c.status === 'sent' && !s.sent && s.dry ? 'Test run done' : null)),
           h('td', { class: 'num' }, pv(s.total ? num(out) : '–')), h('td', { class: 'num' }, pv(c.channel !== 'sms' && s.sent ? pct(s.opened, s.sent) : '–')), h('td', { class: 'num' }, pv(c.channel !== 'sms' && s.sent ? pct(s.clicked, s.sent) : '–')),
+          h('td', { class: 'num' }, pv(c.channel !== 'sms' && s.sent ? money(s.money?.revenue, s.money?.currency) : '–')),
           h('td', {}, c.status === 'scheduled' ? `sends ${ago(c.scheduled_at)}` : c.started_at ? ago(c.started_at) : `edited ${ago(c.updated_at)}`));
       })))) : h('div', { class: 'card' }, empty('No campaigns yet', 'Write an email, pick who gets it, review, approve.', null)));
 }
@@ -90,9 +91,10 @@ export async function campaignPage(id) {
     s.failed && !['cancelled', 'paused'].includes(c.status) ? h('div', { class: 'note warn' }, pv(count(s.failed, 'message')), ' failed. ', h('a', { href: link('outbox') }, 'See why in the Outbox'), '. ',
       h('button', { class: 'btn small', onclick: act(async () => { const r = await api('POST', B(`/campaigns/${id}/retry-failed`), {}); toast(r.retried ? `Trying ${count(r.retried, 'message')} again.` : 'Nothing can be retried safely: these may already have arrived.'); rerender(); }) }, 'Try the failed ones again')) : null,
     !s.sent && s.dry ? h('div', { class: 'note warn' }, 'This was a practice run. ', pv(count(s.dry, what)), ' went to the Outbox and nobody was contacted. ', h('a', { href: link('outbox') }, 'Read them in the Outbox'), '. When you are happy, press "Send this for real".') : null,
-    h('div', { class: 'grid ' + (sms ? 'cols-2' : 'cols-4') },
+    h('div', { class: 'grid ' + (sms ? 'cols-2' : 'cols-5') },
       h('div', { class: 'card stat' }, h('b', {}, num(out)), h('span', {}, s.sent ? 'Sent' : 'Written out')), sms ? null : h('div', { class: 'card stat' }, h('b', {}, pct(s.opened, s.sent)), h('span', {}, 'Opened (', pv(num(s.opened)), ')')),
       sms ? null : h('div', { class: 'card stat' }, h('b', {}, pct(s.clicked, s.sent)), h('span', {}, 'Clicked (', pv(num(s.clicked)), ')')),
+      sms ? null : h('div', { class: 'card stat', title: MONEY_HELP }, h('b', {}, money(s.money?.revenue, s.money?.currency)), h('span', {}, 'Money made (', pv(count(s.money?.orders, 'order')), ')')),
       h('div', { class: 'card stat' }, h('b', {}, num((s.queued || 0))), h('span', {}, 'Still waiting'), (s.failed || s.skipped) ? h('small', {}, `${num(s.failed)} failed · ${num(s.skipped)} skipped`) : null)),
     h('div', { class: 'card flush' }, frame));
   }
@@ -257,11 +259,11 @@ export async function flowsPage() {
   return h('div', { class: 'stack' },
     pagehead('Automations', 'Emails and texts that send themselves when something happens: someone signs up, an order ships, a birthday comes up.', h('button', { class: 'btn primary', onclick: pick }, icon('plus'), 'New automation')),
     d.flows.length ? h('div', { class: 'card flush' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, 'Automation'), h('th', {}, 'Status'), h('th', {}, 'Starts when'), h('th', { class: 'num' }, 'Messages'), h('th', { class: 'num' }, 'In progress'), h('th', { class: 'num' }, 'Finished'))),
+      h('thead', {}, h('tr', {}, h('th', {}, 'Automation'), h('th', {}, 'Status'), h('th', {}, 'Starts when'), h('th', { class: 'num' }, 'Messages'), h('th', { class: 'num' }, 'In progress'), h('th', { class: 'num' }, 'Finished'), h('th', { class: 'num', title: MONEY_HELP }, 'Money made'))),
       h('tbody', {}, d.flows.map((f) => h('tr', { class: 'click', tabindex: '0', onclick: () => go(`/b/${state.brand.id}/flows/${f.id}`), onkeydown: (e) => { if (e.key === 'Enter') go(`/b/${state.brand.id}/flows/${f.id}`); } },
         h('td', {}, h('b', {}, f.name), h('small', { style: { display: 'block' } }, f.kind === 'transactional' ? 'Order and account email' : 'Marketing email')), h('td', {}, pill(f.status)),
         h('td', {}, f.trigger.type === 'event' ? `"${f.trigger.event || '…'}" happens` : f.trigger.type === 'list_join' ? 'Someone joins a list' : h('span', { class: 'muted' }, 'Not set')),
-        h('td', { class: 'num' }, f.emails), h('td', { class: 'num' }, pv(num(f.stats.active))), h('td', { class: 'num' }, pv(num(f.stats.done))))))))
+        h('td', { class: 'num' }, f.emails), h('td', { class: 'num' }, pv(num(f.stats.active))), h('td', { class: 'num' }, pv(num(f.stats.done))), h('td', { class: 'num' }, pv(f.money?.orders ? money(f.money.revenue, f.money.currency) : '–')))))))
       : h('div', { class: 'card' }, empty('No automations yet', 'Start with a welcome series, or build your own.', h('button', { class: 'btn primary', onclick: pick }, 'New automation'))));
 }
 
@@ -335,7 +337,8 @@ export async function flowPage(id) {
       return h('div', { class: 'node' }, h('header', {}, h('span', { class: 'kind' }, 'Email'), h('b', {}, s.name || ''), up, down, remove),
         h('div', { class: 'subject' }, s.subject || h('span', { style: { color: 'var(--bad)' } }, 'No subject line yet')),
         h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => editEmail(s) }, 'Edit email'),
-          st ? h('span', { class: 'meta pv', style: { margin: 0 } }, `${num(st.sent)} ${st.dry === st.sent && st.sent ? 'written (test mode)' : 'sent'}`, st.sent - st.dry > 0 ? ` · ${pct(st.opened, st.sent - st.dry)} opened · ${pct(st.clicked, st.sent - st.dry)} clicked` : '', st.skipped ? ` · ${num(st.skipped)} skipped` : '', st.failed ? ` · ${num(st.failed)} failed` : '') : null));
+          st ? h('span', { class: 'meta pv', style: { margin: 0 } }, `${num(st.sent)} ${st.dry === st.sent && st.sent ? 'written (test mode)' : 'sent'}`, st.sent - st.dry > 0 ? ` · ${pct(st.opened, st.sent - st.dry)} opened · ${pct(st.clicked, st.sent - st.dry)} clicked` : '', st.skipped ? ` · ${num(st.skipped)} skipped` : '', st.failed ? ` · ${num(st.failed)} failed` : '',
+            st.sent - st.dry > 0 ? h('span', { title: MONEY_HELP }, ` · ${money(d.stats.money?.steps?.[s.id]?.revenue, d.stats.money?.steps?.[s.id]?.currency)} made`) : '') : null));
     }
     if (s.type === 'sms') {
       const st = d.stats.steps[s.id];

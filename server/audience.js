@@ -3,6 +3,7 @@ import { rand } from './crypto.js';
 import { parse } from './db.js';
 import { triggerFlows, flowChannels, canReceive, isMarketing } from './flows.js';
 import { normPhone, homeNumber } from './sms.js';
+import { creditOrder } from './revenue.js';
 
 export const normEmail = (e) => String(e || '').trim().toLowerCase();
 export const validEmail = (e) => e.length <= 254 && /^[^\s@<>(),;:"\\]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(e);
@@ -117,6 +118,7 @@ export function trackEvent(app, brandId, profileId, { name, props = {}, value = 
     if (Number(r.changes) === 0) return null;
     const eid = Number(r.lastInsertRowid);
     exitOn(app, profileId, n, eid, when);
+    if (n === 'Placed Order') creditOrder(app, eid);
     return eid;
   });
   if (id == null) return { recorded: false };

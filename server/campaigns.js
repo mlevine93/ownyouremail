@@ -3,6 +3,7 @@ import { parse } from './db.js';
 import { matchProfiles } from './rules.js';
 import { enqueue } from './sender.js';
 import { checkCampaign } from './breaker.js';
+import { campaignRevenue } from './revenue.js';
 
 export function cleanAudience(a) {
   const ids = (v, max = 50) => (Array.isArray(v) ? [...new Set(v.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, max) : []);
@@ -117,9 +118,11 @@ export function tickCampaigns(app) {
 }
 
 export function campaignStats(app, campaignId) {
-  return app.db.get(
+  const s = app.db.get(
     `SELECT COUNT(*) AS total, SUM(status = 'sent') AS sent, SUM(status = 'dry') AS dry, SUM(status = 'queued') AS queued,
             SUM(status = 'skipped') AS skipped, SUM(status = 'failed') AS failed,
             SUM(opened_at IS NOT NULL) AS opened, SUM(clicked_at IS NOT NULL) AS clicked
        FROM messages WHERE campaign_id = ?`, campaignId);
+  const c = app.db.get('SELECT id, brand_id FROM campaigns WHERE id = ?', campaignId);
+  return { ...s, money: c ? campaignRevenue(app, c) : { revenue: 0, orders: 0, currency: '' } };
 }

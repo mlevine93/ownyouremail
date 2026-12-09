@@ -1,4 +1,4 @@
-import { pv, h, fill, api, B, state, toast, act, modal, confirmBox, field, input, textarea, select, check, pill, empty, pagehead, pager, num, pct, when, ago, link, copy, icon } from '../ui.js';
+import { pv, h, fill, api, B, state, toast, act, modal, confirmBox, field, input, textarea, select, check, pill, empty, pagehead, pager, num, pct, when, ago, link, copy, icon, money, MONEY_HELP } from '../ui.js';
 import { avatar, newBrandDialog, rerender } from '../app.js';
 
 const stat = (value, label, sub) => h('div', { class: 'card stat' }, h('b', {}, value), h('span', {}, label), sub ? h('small', { class: 'muted' }, sub) : null);
@@ -40,10 +40,13 @@ export async function homePage() {
         h('span', { class: 'grow' + (c.done ? ' done-text' : '') }, c.title, c.done ? h('span', { class: 'sr' }, ' (done)') : null),
         c.done ? null : h('a', { class: 'btn small', href: link(c.to), 'aria-label': `${c.cta}: ${c.title}` }, c.cta))))) : null,
     // Numbers and charts wait until setup is done: before that they are mostly zeros and only add noise.
-    todo.length ? null : h('div', { class: 'grid cols-4' },
+    todo.length ? null : h('div', { class: 'grid cols-5' },
       stat(num(m.sent), 'Emails sent', m.dry ? `plus ${num(m.dry)} written in test mode` : null),
       stat(pct(m.opened, m.sent), 'Opened', `${num(m.opened)} people`),
       stat(pct(m.clicked, m.sent), 'Clicked', `${num(m.clicked)} people`),
+      h('div', { class: 'card stat', title: MONEY_HELP }, h('b', {}, money(d.money?.email.revenue, d.money?.email.currency)), h('span', {}, 'Money from email'),
+        h('small', { class: 'muted pv' }, d.money?.all.orders ? `${num(d.money.email.orders)} of ${num(d.money.all.orders)} orders` + (d.money.all.currency !== 'mixed' && (!d.money.email.orders || d.money.email.currency === d.money.all.currency)
+          ? `, ${pct(d.money.email.revenue, d.money.all.revenue)} of ${money(d.money.all.revenue, d.money.all.currency)}` : '') : 'No orders yet')),
       stat(num(d.people.subscribed), 'Subscribers', `${num(d.people.total)} people in total, ${num(d.people.fresh)} new`)),
     todo.length ? null : h('div', { class: 'grid cols-2' },
       h('div', { class: 'card' }, h('h2', {}, 'Emails per day'),
