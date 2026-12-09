@@ -126,7 +126,11 @@ test('orders recorded before this release are credited by the upgrade', () => {
   let db = openDb(file);
   // Rewind to the version before money tracking, add old data, then upgrade again.
   db.raw.exec('DROP TABLE order_credits');
-  db.raw.exec(`PRAGMA user_version = ${MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE order_credits'))}`);
+  // Only that one step is replayed: later steps that add columns cannot run twice.
+  const step = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE order_credits'));
+  db.raw.exec(`PRAGMA user_version = ${step}`);
+  const later = MIGRATIONS.slice(step + 1);
+  MIGRATIONS.splice(step + 1);
   const t = Date.UTC(2026, 0, 10);
   const b = db.insert(`INSERT INTO brands(slug, name, public_key, created_at) VALUES('z','Z','pk_z',?)`, t);
   const p = db.insert(`INSERT INTO profiles(brand_id, email, token, created_at, updated_at) VALUES(?, 'a@z.test', 'pt', ?, ?)`, b, t, t);
@@ -135,7 +139,7 @@ test('orders recorded before this release are credited by the upgrade', () => {
   db.run(`INSERT INTO message_events(message_id, brand_id, type, ts) VALUES(?,?,'click',?)`, m, b, t);
   db.run(`INSERT INTO events(brand_id, profile_id, name, props, value, ts) VALUES(?,?,'Placed Order','{"currency":"CAD"}',15,?)`, b, p, t + DAY);
   db.close();
-  db = openDb(file);
+  try { db = openDb(file); } finally { MIGRATIONS.push(...later); }
   const row = db.get('SELECT campaign_id, value, currency, touch FROM order_credits');
   db.close();
   assert.deepEqual({ ...row }, { campaign_id: c, value: 15, currency: 'CAD', touch: 'click' });

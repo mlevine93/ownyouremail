@@ -69,7 +69,7 @@ export function lintCampaign(app, brand, c) {
       warns.push({ code: 'cart_products', text: 'A products block set to "Items in their cart or order" only fills in inside an automation. In a campaign it is left out.' });
     }
   }
-  const source = [c.subject, c.preheader, body, ...[...used].filter(Boolean).map((x) => x.html)].join('\n');
+  const source = [c.subject, c.ab_pct > 0 ? c.subject_b : '', c.preheader, body, ...[...used].filter(Boolean).map((x) => x.html)].join('\n');
 
   const hasProp = (k) => !!app.db.get(`SELECT 1 FROM profiles WHERE brand_id = ? AND json_extract(props, ?) IS NOT NULL LIMIT 1`, brand.id, '$."' + k.replace(/"/g, '') + '"');
   const { foreign, unknown } = mergeTagProblems(source, hasProp);

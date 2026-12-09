@@ -76,17 +76,17 @@ export async function campaignPage(id) {
       : h('iframe', { sandbox: '', title: 'Email', style: { width: '100%', height: '560px', border: '0', display: 'block' } });
     if (!sms) api('POST', B('/render'), { content: c }).then((r) => { frame.srcdoc = r.html; }).catch(() => {});
     else api('POST', B('/sms-preview'), { body: c.sms_body }).then((r) => { frame.firstChild.textContent = r.text; }).catch(() => {});
-    if (['scheduled', 'sending'].includes(c.status)) setTimeout(() => { if (location.hash.endsWith(`/campaigns/${id}`)) rerender(); }, 6000);
+    if (['scheduled', 'sending', 'testing'].includes(c.status)) setTimeout(() => { if (location.hash.endsWith(`/campaigns/${id}`)) rerender(); }, 6000);
     return h('div', { class: 'stack' }, h('div', {}, back, pagehead(c.name, sms ? 'Text message campaign' : c.subject, pill(c.status, c.status === 'sent' && !s.sent && s.dry ? 'Test run done' : null),
-      ['scheduled', 'sending'].includes(c.status) ? h('button', { class: 'btn danger', onclick: act(async () => { if (await confirmBox(c.status === 'sending' ? 'Stop this campaign?' : 'Cancel the approval?', c.status === 'sending' ? `Messages that already went out stay sent. The ${num(s.queued)} still waiting are cancelled.` : 'It goes back to a draft you can edit.', { label: 'Yes, stop it', danger: true })) { await api('POST', B(`/campaigns/${id}/cancel`), {}); rerender(); } }) }, c.status === 'sending' ? 'Stop sending' : 'Cancel approval') : null,
+      ['scheduled', 'sending', 'testing'].includes(c.status) ? h('button', { class: 'btn danger', onclick: act(async () => { if (await confirmBox(c.status !== 'scheduled' ? 'Stop this campaign?' : 'Cancel the approval?', c.status !== 'scheduled' ? `Messages that already went out stay sent. The ${num((s.queued || 0) + (s.ab_waiting || 0))} still waiting are cancelled.` : 'It goes back to a draft you can edit.', { label: 'Yes, stop it', danger: true })) { await api('POST', B(`/campaigns/${id}/cancel`), {}); rerender(); } }) }, c.status !== 'scheduled' ? 'Stop sending' : 'Cancel approval') : null,
       c.status === 'sent' && !s.sent && s.dry ? h('button', { class: 'btn primary', onclick: act(async () => { const r = await api('POST', B(`/campaigns/${id}/duplicate`), {}); toast(b.live ? 'Here is a fresh copy. Review and approve it to send for real.' : 'Here is a fresh copy. Take the brand live in Settings, then review and approve it.'); go(`/b/${b.id}/campaigns/${r.id}`); }) }, 'Send this for real…') : null,
       h('button', { class: 'btn', onclick: act(async () => { const r = await api('POST', B(`/campaigns/${id}/duplicate`), {}); go(`/b/${b.id}/campaigns/${r.id}`); }) }, 'Duplicate'),
       ['sent', 'cancelled'].includes(c.status) ? h('button', { class: 'btn danger', onclick: act(async () => { if (await confirmBox('Delete this campaign?', 'Its numbers go with it. The messages themselves stay in the Outbox.', { label: 'Delete', danger: true })) { await api('DELETE', B('/campaigns/' + id)); go(`/b/${b.id}/campaigns`); } }) }, 'Delete') : null)),
     c.status === 'scheduled' ? h('div', { class: 'note' }, `Approved. It starts ${when(c.scheduled_at)}.`) : null,
-    c.status === 'paused' ? h('div', { class: 'note bad', role: 'alert' }, h('b', {}, 'This campaign stopped itself. '), c.paused_reason.replace(/^[A-Za-z ]+ paused: /, ''), ' The ', pv(num(s.queued)), ' not yet sent are waiting. ',
+    c.status === 'paused' ? h('div', { class: 'note bad', role: 'alert' }, h('b', {}, 'This campaign stopped itself. '), c.paused_reason.replace(/^[A-Za-z ]+ paused: /, ''), ' The ', pv(num((s.queued || 0) + (s.ab_waiting || 0))), ' not yet sent are waiting. ',
       h('div', { class: 'row', style: { marginTop: '8px' } },
-        h('button', { class: 'btn small', onclick: act(async () => { if (await confirmBox('Send to the rest?', `The ${num(s.queued)} people still waiting get this email. If bounces or spam reports stay this high, it stops again.`, { label: 'Resume' })) { await api('POST', B(`/campaigns/${id}/resume`), {}); rerender(); } }) }, 'Resume'),
-        h('button', { class: 'btn small danger', onclick: act(async () => { if (await confirmBox('Cancel the rest?', `Emails already sent stay sent. The ${num(s.queued)} still waiting are cancelled.`, { label: 'Cancel the rest', danger: true })) { await api('POST', B(`/campaigns/${id}/cancel`), {}); rerender(); } }) }, 'Cancel the rest'))) : null,
+        h('button', { class: 'btn small', onclick: act(async () => { if (await confirmBox('Send to the rest?', `The ${num((s.queued || 0) + (s.ab_waiting || 0))} people still waiting get this email. If bounces or spam reports stay this high, it stops again.`, { label: 'Resume' })) { await api('POST', B(`/campaigns/${id}/resume`), {}); rerender(); } }) }, 'Resume'),
+        h('button', { class: 'btn small danger', onclick: act(async () => { if (await confirmBox('Cancel the rest?', `Emails already sent stay sent. The ${num((s.queued || 0) + (s.ab_waiting || 0))} still waiting are cancelled.`, { label: 'Cancel the rest', danger: true })) { await api('POST', B(`/campaigns/${id}/cancel`), {}); rerender(); } }) }, 'Cancel the rest'))) : null,
     d.paused && c.status === 'sending' ? h('div', { class: 'note bad', role: 'alert' }, h('b', {}, 'Sending is paused. '), `Your sending service refused the last message: ${d.paused.reason} Nobody was skipped. It tries again ${ago(d.paused.until)}; fix the problem in Settings to get going sooner.`) : null,
     s.failed && !['cancelled', 'paused'].includes(c.status) ? h('div', { class: 'note warn' }, pv(count(s.failed, 'message')), ' failed. ', h('a', { href: link('outbox') }, 'See why in the Outbox'), '. ',
       h('button', { class: 'btn small', onclick: act(async () => { const r = await api('POST', B(`/campaigns/${id}/retry-failed`), {}); toast(r.retried ? `Trying ${count(r.retried, 'message')} again.` : 'Nothing can be retried safely: these may already have arrived.'); rerender(); }) }, 'Try the failed ones again')) : null,
@@ -96,6 +96,13 @@ export async function campaignPage(id) {
       sms ? null : h('div', { class: 'card stat' }, h('b', {}, pct(s.clicked, s.sent)), h('span', {}, 'Clicked (', pv(num(s.clicked)), ')')),
       sms ? null : h('div', { class: 'card stat', title: MONEY_HELP }, h('b', {}, money(s.money?.revenue, s.money?.currency)), h('span', {}, 'Money made (', pv(count(s.money?.orders, 'order')), ')')),
       h('div', { class: 'card stat' }, h('b', {}, num((s.queued || 0))), h('span', {}, 'Still waiting'), (s.failed || s.skipped) ? h('small', {}, `${num(s.failed)} failed · ${num(s.skipped)} skipped`) : null)),
+    s.ab && !sms ? h('div', { class: 'card stack' }, h('h2', {}, 'Subject line test'),
+      c.status === 'testing' ? h('p', { class: 'muted', style: { margin: 0 } }, s.ab_until ? `The winner is picked ${when(s.ab_until)} and sent to the other ${num(s.ab_waiting)}.` : `The test emails are still going out. The ${c.ab_hours}-hour wait starts once they are all sent.`)
+        : c.ab_winner ? h('p', { style: { margin: 0 } }, h('b', {}, `Subject ${c.ab_winner === 'B' ? '2' : '1'} won`), ' and is the subject for everyone else.') : null,
+      h('table', { class: 'table' }, h('thead', {}, h('tr', {}, h('th', {}, 'Subject'), h('th', {}, 'Sent'), h('th', {}, 'Opened'), h('th', {}, 'Clicked'))),
+        h('tbody', {}, [['A', c.subject], ['B', c.subject_b]].map(([v, subj], i) => h('tr', {}, h('td', {}, `${i + 1}. ${subj}`, c.ab_winner === v ? h('span', { class: 'pill good', style: { marginLeft: '6px' } }, 'Winner') : null),
+          h('td', {}, pv(num(s.ab[v].sent))), h('td', {}, pct(s.ab[v].opened, s.ab[v].sent)), h('td', {}, pct(s.ab[v].clicked, s.ab[v].sent)))))),
+      h('small', {}, 'Only the two test groups are counted here. The totals above include everyone.')) : null,
     h('div', { class: 'card flush' }, frame));
   }
 
@@ -103,8 +110,30 @@ export async function campaignPage(id) {
   const aud = structuredClone(c.audience);
   const ed = sms ? smsEditor(c.sms_body, {}) : emailEditor(c, {});
   const content = () => (sms ? { sms_body: ed.get() } : pickContent(ed.get()));
-  let saved = { name, audience: structuredClone(aud), ...content() };
-  const now = () => ({ name, audience: aud, ...content() });
+  const ab = { subject_b: c.subject_b || '', ab_pct: c.ab_pct || 0, ab_hours: c.ab_hours || 4 };
+  let saved = { name, audience: structuredClone(aud), ...content(), ...(sms ? {} : { ...ab }) };
+  const now = () => ({ name, audience: aud, ...content(), ...(sms ? {} : { ...ab }) });
+  // A/B subject test: a second subject goes to a small random group, the first to another, and the one more people
+  // open is sent to everyone else after the wait.
+  const abNote = h('small', {});
+  const drawAbNote = () => {
+    const each = Math.floor((d.audience.eligible || 0) * ab.ab_pct / 100);
+    abNote.replaceChildren(...[].concat(!ab.ab_pct || !ab.subject_b.trim() ? 'Off. Write a second subject and pick a test size to turn it on.'
+      : each < 20 ? `Too few people for a fair test: each subject would go to ${each}. It needs at least 20 each, so the first subject goes to everyone.`
+        : ['Each subject goes to ', pv(num(each)), ` random people. ${ab.ab_hours} ${ab.ab_hours === 1 ? 'hour' : 'hours'} after those are sent, the subject ${b.track_opens ? 'more people opened' : 'more people clicked'} goes to the other `, pv(num((d.audience.eligible || 0) - 2 * each)), '. A tie goes to the first subject.']));
+  };
+  const abCard = sms ? null : h('details', { class: 'card stack', open: ab.subject_b ? true : null },
+    h('summary', { style: { cursor: 'pointer', fontWeight: 650 } }, 'Test two subject lines (optional)'),
+    field('Second subject line', input(ab.subject_b, (x) => { ab.subject_b = x; drawAbNote(); }, { maxlength: 300, placeholder: 'e.g. Fresh batch out of the oven at 10am' }),
+      'A different subject for the same email. Write one that tries a different idea, not just different words.'),
+    h('div', { class: 'grid cols-2' },
+      field('Test on', select([['0', 'Off'], ['10', '10% for each subject'], ['20', '20% for each subject'], ['30', '30% for each subject']], String(ab.ab_pct), (x) => { ab.ab_pct = Number(x); drawAbNote(); }),
+        'How much of the audience tries each subject before the rest get the winner.'),
+      field('Pick the winner after', select([1, 2, 4, 8, 12, 24].map((x) => [String(x), `${x} ${x === 1 ? 'hour' : 'hours'}`]), String(ab.ab_hours), (x) => { ab.ab_hours = Number(x); drawAbNote(); }),
+        'Longer waits give a surer answer. 4 hours is a good default.')),
+    !b.track_opens && !b.track_clicks ? h('div', { class: 'note warn' }, 'Open and click tracking are off for this brand, so there is no way to tell which subject did better. The first subject would win. Turn tracking on in Settings.') : null,
+    abNote);
+  drawAbNote();
   setDirty(() => !same(saved, now()));
   const save = async () => { const sent = structuredClone(now()); await api('PATCH', B('/campaigns/' + id), sent); saved = sent; };
   const leftOut = (a) => {
@@ -115,7 +144,7 @@ export async function campaignPage(id) {
   };
   const countEl = h('div', { class: 'note' }, pv(`${people(d.audience.eligible)} would get this.` + leftOut(d.audience)));
   let t;
-  const recount = () => { clearTimeout(t); t = setTimeout(async () => { try { await save(); const r = await api('GET', B('/campaigns/' + id)); countEl.replaceChildren(pv(`${people(r.audience.eligible)} would get this.` + leftOut(r.audience))); } catch (e) { countEl.textContent = e.message; } }, 300); };
+  const recount = () => { clearTimeout(t); t = setTimeout(async () => { try { await save(); const r = await api('GET', B('/campaigns/' + id)); d.audience = r.audience; drawAbNote(); countEl.replaceChildren(pv(`${people(r.audience.eligible)} would get this.` + leftOut(r.audience))); } catch (e) { countEl.textContent = e.message; } }, 300); };
   const toggle = (key, idv) => (on) => { aud[key] = on ? [...new Set([...aud[key], idv])] : aud[key].filter((x) => x !== idv); recount(); };
   const group = (title, key, items) => (items.length ? h('div', { class: 'stack', style: { gap: '6px' } }, h('h3', {}, title), items.map((x) => check([x.name, x.subscribed != null ? pv(sms ? ` (${num(x.sms_subscribed)} agreed to texts)` : ` (${num(x.subscribed)} subscribed)`) : null], aud[key].includes(x.id), toggle(key, x.id)))) : null);
 
@@ -214,7 +243,9 @@ export async function campaignPage(id) {
       title: 'Review and approve',
       body: h('div', { class: 'stack' },
         sms ? h('dl', { class: 'kv' }, h('dt', {}, 'Text'), h('dd', { style: { whiteSpace: 'pre-wrap' } }, r.campaign.sms_body || h('b', { style: { color: 'var(--bad)' } }, 'Missing')), h('dt', {}, 'Recipients'), h('dd', {}, pv(`${people(n)} who agreed to texts`)))
-          : h('dl', { class: 'kv' }, h('dt', {}, 'Subject'), h('dd', {}, r.campaign.subject || h('b', { style: { color: 'var(--bad)' } }, 'Missing')), h('dt', {}, 'From'), h('dd', {}, `${r.campaign.from_name || b.from_name} <${b.from_email || 'not set'}>`), h('dt', {}, 'Replies go to'), h('dd', {}, r.campaign.reply_to || b.reply_to || b.from_email || 'not set'), h('dt', {}, 'Recipients'), h('dd', {}, pv(people(n)))),
+          : h('dl', { class: 'kv' }, h('dt', {}, 'Subject'), h('dd', {}, r.campaign.subject || h('b', { style: { color: 'var(--bad)' } }, 'Missing')),
+            ...(r.campaign.subject_b.trim() && r.campaign.ab_pct ? [h('dt', {}, 'Second subject'), h('dd', {}, r.campaign.subject_b, h('small', { style: { display: 'block' } }, Math.floor(n * Math.min(r.campaign.ab_pct, 50) / 100) < 20 ? 'Not tested: too few people (it needs at least 20 per subject), so everyone gets the first subject.'
+              : `Tested on ${r.campaign.ab_pct}% each; the winner goes to everyone else ${r.campaign.ab_hours} hours after the test emails are out.`))] : []), h('dt', {}, 'From'), h('dd', {}, `${r.campaign.from_name || b.from_name} <${b.from_email || 'not set'}>`), h('dt', {}, 'Replies go to'), h('dd', {}, r.campaign.reply_to || b.reply_to || b.from_email || 'not set'), h('dt', {}, 'Recipients'), h('dd', {}, pv(people(n)))),
         sms && b.live && b.sms_provider === 'none' ? h('div', { class: 'note warn' }, h('b', {}, 'No texting service is connected, '), 'so ', pv(count(n, 'text')), ' would be written to the Outbox and not sent. Connect one in Settings.')
           : b.live ? h('div', { class: 'note good' }, h('b', {}, `This sends a real ${what} to `, pv(people(n)), '.'), ' It cannot be unsent.', sms ? ` Texts only go out between ${b.sms_settings.start}:00 and ${b.sms_settings.end}:00 in each person's own time zone, read from their area code (${b.sms_settings.timezone} when the area code does not say); outside that they wait.` : '')
             : h('div', { class: 'note warn' }, h('b', {}, 'Test mode: '), 'nobody is contacted. ', pv(count(n, what)), ` will be written to the Outbox so you can read ${n === 1 ? 'it' : 'them'}.`),
@@ -243,7 +274,7 @@ export async function campaignPage(id) {
         h('button', { class: 'btn', onclick: act(async () => { await save(); toast('Saved.'); }) }, 'Save draft'), h('button', { class: 'btn primary', onclick: review }, 'Review and approve…')))),
     h('div', { class: 'card stack' }, h('h2', {}, 'Who gets it'), modeRow, groupsBox, onlyBox,
       countEl, h('small', {}, sms ? 'Only people who agreed to marketing texts are ever included. Someone on two lists gets one text.' : 'Only subscribed people are ever included. Someone on two lists gets one email.')),
-    sms ? h('div', { class: 'card stack' }, h('h2', {}, 'The text'), ed.el) : ed.el);
+    sms ? h('div', { class: 'card stack' }, h('h2', {}, 'The text'), ed.el) : ed.el, abCard);
 }
 
 // ---------- automations ----------

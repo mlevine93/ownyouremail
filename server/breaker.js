@@ -80,7 +80,7 @@ export function onReport(app, brandId, campaignId = null) {
   if (brand) brandPaused(app, brand);
   if (campaignId) {
     app._breaker?.delete('c' + campaignId);
-    const c = app.db.get(`SELECT * FROM campaigns WHERE id = ? AND status = 'sending' AND approved_live = 1 AND channel != 'sms'`, campaignId);
+    const c = app.db.get(`SELECT * FROM campaigns WHERE id = ? AND status IN ('sending', 'testing') AND approved_live = 1 AND channel != 'sms'`, campaignId);
     if (c) checkCampaign(app, c);
   }
 }
@@ -98,7 +98,7 @@ function tripBrand(app, brandId, why) {
 export function checkCampaign(app, c) {
   const why = judge(app, 'c' + c.id, () => campaignNumbers(app, c), 'emails in this campaign');
   if (!why) return null;
-  const r = app.db.run(`UPDATE campaigns SET status = 'paused', paused_reason = ? WHERE id = ? AND status = 'sending'`, why, c.id);
+  const r = app.db.run(`UPDATE campaigns SET status = 'paused', paused_reason = ? WHERE id = ? AND status IN ('sending', 'testing')`, why, c.id);
   if (Number(r.changes)) {
     app.db.run('INSERT INTO audit(brand_id, action, detail, ts) VALUES(?,?,?,?)', c.brand_id, 'campaign.paused', `${c.name}: ${why}`, app.now());
     app.log('campaign paused', c.id, why);

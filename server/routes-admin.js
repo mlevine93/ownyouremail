@@ -68,6 +68,12 @@ function smsOut(app, b) {
 
 const flowOut = (f) => ({ ...f, trigger: parse(f.trigger_def, {}), steps: parse(f.steps, []), trigger_def: undefined });
 const campaignOut = (c) => ({ ...c, blocks: parse(c.blocks, []), audience: cleanAudience(parse(c.audience, {})) });
+// A/B subject test settings: the second subject, the share each subject is tried on (0 = off, at most 50), the wait in hours.
+const cleanAb = (b, c = {}) => ({
+  subject_b: str(b.subject_b ?? c.subject_b ?? '', 300).replace(/[\r\n]+/g, ' '),
+  ab_pct: Math.max(0, Math.min(50, Math.round(Number(b.ab_pct ?? c.ab_pct) || 0))),
+  ab_hours: Math.max(1, Math.min(48, Math.round(Number(b.ab_hours ?? c.ab_hours) || 4))),
+});
 const templateOut = (t) => ({ ...t, blocks: parse(t.blocks, []) });
 const profileOut = (p) => ({ ...p, props: parse(p.props, {}), token: undefined });
 
@@ -786,9 +792,10 @@ export function adminRoutes(r, app) {
     checkReplyTo(body);
     let c = cleanContent(body);
     if (body.template_id) { const t = own('templates', body.template_id, brand.id); c = cleanContent(templateOut(t)); }
-    return { id: db.insert('INSERT INTO campaigns(brand_id, name, subject, preheader, mode, blocks, html, from_name, reply_to, audience, created_at, updated_at, channel, sms_body) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    const ab = cleanAb(body);
+    return { id: db.insert('INSERT INTO campaigns(brand_id, name, subject, preheader, mode, blocks, html, from_name, reply_to, audience, created_at, updated_at, channel, sms_body, subject_b, ab_pct, ab_hours) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       brand.id, str(body.name, 120).trim() || 'Untitled campaign', c.subject, c.preheader, c.mode, JSON.stringify(c.blocks), c.html, c.from_name, c.reply_to, JSON.stringify(cleanAudience(body.audience)), app.now(), app.now(),
-      body.channel === 'sms' ? 'sms' : 'email', cleanSmsBody(body.sms_body)) };
+      body.channel === 'sms' ? 'sms' : 'email', cleanSmsBody(body.sms_body), ab.subject_b, ab.ab_pct, ab.ab_hours) };
   });
   r.get(`${B}/campaigns/:id`, ({ brand, params }) => {
     const c = own('campaigns', params.id, brand.id);
@@ -808,6 +815,8 @@ export function adminRoutes(r, app) {
     db.run('UPDATE campaigns SET name = ?, subject = ?, preheader = ?, mode = ?, blocks = ?, html = ?, from_name = ?, reply_to = ?, audience = ?, updated_at = ?, sms_body = ? WHERE id = ?',
       str(body.name ?? c.name, 120).trim() || c.name, n.subject, n.preheader, n.mode, JSON.stringify(n.blocks), n.html, n.from_name, n.reply_to,
       JSON.stringify(cleanAudience(body.audience ?? parse(c.audience, {}))), app.now(), body.sms_body != null ? cleanSmsBody(body.sms_body) : c.sms_body, c.id);
+    const ab = cleanAb(body, c);
+    db.run('UPDATE campaigns SET subject_b = ?, ab_pct = ?, ab_hours = ? WHERE id = ?', ab.subject_b, ab.ab_pct, ab.ab_hours, c.id);
     return { ok: true };
   });
   r.post(`${B}/campaigns/:id/approve`, ({ brand, params, body }) => {
@@ -819,7 +828,7 @@ export function adminRoutes(r, app) {
       if (brand.live && brand.sms_provider === 'none') fail(400, 'Connect a texting service in Settings first. (In test mode you can practise without one.)');
     } else {
       if (!c.subject.trim()) fail(400, 'Add a subject line first.');
-      if (hasPlaceholder(c)) fail(400, 'This email still has placeholder text in [brackets]. Replace it with your own words.');
+      if (hasPlaceholder(c) || (c.ab_pct > 0 && PLACEHOLDER.test(c.subject_b))) fail(400, 'This email still has placeholder text in [brackets]. Replace it with your own words.');
       if (!brand.from_email) fail(400, 'Add a From address in Settings first.');
       if (!brand.postal_address.trim()) fail(400, 'Add your postal address in Settings first.');
       if (brand.live && brand.provider === 'none') fail(400, 'Connect a sending service in Settings first. (In test mode you can practise without one.)');
@@ -838,7 +847,7 @@ export function adminRoutes(r, app) {
   r.post(`${B}/campaigns/:id/cancel`, ({ brand, params }) => {
     const c = own('campaigns', params.id, brand.id);
     if (c.status === 'scheduled') db.run(`UPDATE campaigns SET status = 'draft', approved_at = NULL, scheduled_at = NULL WHERE id = ?`, c.id);
-    else if (c.status === 'sending' || c.status === 'paused') {
+    else if (c.status === 'sending' || c.status === 'paused' || c.status === 'testing') {
       db.tx(() => {
         db.run(`UPDATE messages SET status = 'skipped', reason = 'campaign cancelled' WHERE campaign_id = ? AND status = 'queued'`, c.id);
         db.run(`UPDATE campaigns SET status = 'cancelled', finished_at = ? WHERE id = ?`, app.now(), c.id);
@@ -853,7 +862,8 @@ export function adminRoutes(r, app) {
     const c = own('campaigns', params.id, brand.id);
     if (c.status !== 'paused') fail(400, 'This campaign is not paused.');
     db.tx(() => {
-      db.run(`UPDATE campaigns SET status = 'sending', paused_reason = '', resumed_at = ? WHERE id = ?`, app.now(), c.id);
+      // A subject test stopped before its winner was picked goes back to testing; its wait starts again.
+      db.run(`UPDATE campaigns SET status = ?, paused_reason = '', resumed_at = ? WHERE id = ?`, !c.ab_winner && db.get(`SELECT 1 AS x FROM messages WHERE campaign_id = ? AND variant = 'A' LIMIT 1`, c.id) ? 'testing' : 'sending', app.now(), c.id);
       db.run(`UPDATE messages SET send_after = ? WHERE campaign_id = ? AND status = 'queued'`, app.now(), c.id);
     });
     audit(brand.id, 'campaign.resume', c.name);
@@ -863,11 +873,12 @@ export function adminRoutes(r, app) {
   r.post(`${B}/campaigns/:id/retry-failed`, ({ brand, params }) => {
     const c = own('campaigns', params.id, brand.id);
     if (c.status === 'paused') fail(400, 'This campaign is paused. Resume it first.');
-    if (!['sent', 'sending'].includes(c.status)) fail(400, 'Only a campaign that has started can be retried.');
+    if (!['sent', 'sending', 'testing'].includes(c.status)) fail(400, 'Only a campaign that has started can be retried.');
     const n = db.tx(() => {
       const r = db.run(`UPDATE messages SET status = 'queued', attempts = 0, reason = 'retried by owner', send_after = ? WHERE campaign_id = ? AND status = 'failed' AND reason NOT LIKE '%may or may not have arrived%' AND reason NOT LIKE 'interrupted%'
         AND id NOT IN (SELECT message_id FROM message_events WHERE type = 'bounce')`, app.now(), c.id);
-      if (Number(r.changes)) db.run(`UPDATE campaigns SET status = 'sending', finished_at = NULL WHERE id = ?`, c.id);
+      // A subject test stays in testing, so its winner still goes out.
+      if (Number(r.changes) && c.status !== 'testing') db.run(`UPDATE campaigns SET status = 'sending', finished_at = NULL WHERE id = ?`, c.id);
       return Number(r.changes);
     });
     audit(brand.id, 'campaign.retry_failed', `${c.name}: ${n}`);
@@ -875,12 +886,12 @@ export function adminRoutes(r, app) {
   });
   r.post(`${B}/campaigns/:id/duplicate`, ({ brand, params }) => {
     const c = own('campaigns', params.id, brand.id);
-    return { id: db.insert('INSERT INTO campaigns(brand_id, name, subject, preheader, mode, blocks, html, from_name, reply_to, audience, created_at, updated_at, channel, sms_body) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      brand.id, str(c.name + ' (copy)', 120), c.subject, c.preheader, c.mode, c.blocks, c.html, c.from_name, c.reply_to, c.audience, app.now(), app.now(), c.channel, c.sms_body) };
+    return { id: db.insert('INSERT INTO campaigns(brand_id, name, subject, preheader, mode, blocks, html, from_name, reply_to, audience, created_at, updated_at, channel, sms_body, subject_b, ab_pct, ab_hours) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      brand.id, str(c.name + ' (copy)', 120), c.subject, c.preheader, c.mode, c.blocks, c.html, c.from_name, c.reply_to, c.audience, app.now(), app.now(), c.channel, c.sms_body, c.subject_b, c.ab_pct, c.ab_hours) };
   });
   r.delete(`${B}/campaigns/:id`, ({ brand, params }) => {
     const c = own('campaigns', params.id, brand.id);
-    if (['scheduled', 'sending', 'paused'].includes(c.status)) fail(400, 'Cancel the campaign before deleting it.');
+    if (['scheduled', 'sending', 'paused', 'testing'].includes(c.status)) fail(400, 'Cancel the campaign before deleting it.');
     db.run('DELETE FROM campaigns WHERE id = ?', c.id);
     return { ok: true };
   });

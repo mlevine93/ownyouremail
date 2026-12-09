@@ -23,18 +23,19 @@ export const PROVIDERS = {
 export function enqueue(app, m) {
   const now = app.now();
   const r = app.db.run(
-    `INSERT OR IGNORE INTO messages(brand_id, profile_id, kind, campaign_id, flow_id, step_id, run_id, to_email, subject, html, text, from_name, reply_to, status, token, created_at, send_after, channel, to_phone)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?)`,
+    `INSERT OR IGNORE INTO messages(brand_id, profile_id, kind, campaign_id, flow_id, step_id, run_id, to_email, subject, html, text, from_name, reply_to, status, token, created_at, send_after, channel, to_phone, variant)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?)`,
     m.brand_id, m.profile_id ?? null, m.kind, m.campaign_id ?? null, m.flow_id ?? null, m.step_id ?? null, m.run_id ?? null,
     m.to_email || '', m.subject || '', m.html || '', m.text || '', m.from_name || '', m.reply_to || '', rand(18), now, m.send_after || now,
-    m.channel === 'sms' ? 'sms' : 'email', m.to_phone || '');
+    m.channel === 'sms' ? 'sms' : 'email', m.to_phone || '', m.variant || '');
   return Number(r.changes) ? Number(r.lastInsertRowid) : null;
 }
 
 function contentFor(app, msg) {
   if (msg.kind === 'campaign') {
     const c = app.db.get('SELECT * FROM campaigns WHERE id = ?', msg.campaign_id);
-    return c ? { content: c, marketing: true, campaign: c } : null;
+    // An A/B test's second subject goes to the people given variant B.
+    return c ? { content: String(msg.variant || '').startsWith('B') && c.subject_b ? { ...c, subject: c.subject_b } : c, marketing: true, campaign: c } : null;
   }
   if (msg.kind === 'flow') {
     const f = app.db.get('SELECT * FROM flows WHERE id = ?', msg.flow_id);
@@ -83,7 +84,7 @@ export function prepare(app, msg) {
   if (!src) return { action: 'skip', reason: 'the email was removed before it could send' };
   // A campaign stopped by the circuit breaker keeps everyone not yet sent to, until it is resumed or cancelled.
   if (src.campaign?.status === 'paused') return { action: 'hold', until: app.now() + 6 * 3600e3 };
-  if (src.campaign && src.campaign.status !== 'sending') return { action: 'skip', reason: 'campaign was cancelled' };
+  if (src.campaign && src.campaign.status !== 'sending' && src.campaign.status !== 'testing') return { action: 'skip', reason: 'campaign was cancelled' };
   if (src.flow) {
     // A paused automation holds its mail; an exit event or an ended run cancels it.
     if (src.flow.status !== 'live') return { action: 'hold' };
@@ -253,7 +254,7 @@ async function deliver(app, msg) {
   // Receipts and other order and account emails still go.
   if (msg.kind === 'campaign' && msg.campaign_id) {
     const c = db.get('SELECT * FROM campaigns WHERE id = ?', msg.campaign_id);
-    if (c?.status === 'sending' && c.approved_live && checkCampaign(app, c)) {
+    if ((c?.status === 'sending' || c?.status === 'testing') && c.approved_live && checkCampaign(app, c)) {
       db.run(`UPDATE messages SET send_after = ? WHERE id = ? AND status = 'queued'`, app.now() + 6 * 3600e3, msg.id);
       return 'hold';
     }

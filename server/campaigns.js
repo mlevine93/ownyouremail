@@ -105,17 +105,79 @@ export function tickCampaigns(app) {
     }
     db.tx(() => {
       const { eligible } = audienceProfiles(app, c.brand_id, c.audience, c.channel);
-      for (const p of eligible) enqueue(app, { brand_id: c.brand_id, profile_id: p.id, kind: 'campaign', channel: c.channel === 'sms' ? 'sms' : 'email', campaign_id: c.id, to_email: p.email, to_phone: c.channel === 'sms' ? p.phone : '' });
+      const send = (p, variant = '') => enqueue(app, { brand_id: c.brand_id, profile_id: p.id, kind: 'campaign', channel: c.channel === 'sms' ? 'sms' : 'email', campaign_id: c.id, to_email: p.email, to_phone: c.channel === 'sms' ? p.phone : '', variant });
+      const n = abGroupSize(c, eligible.length);
+      if (n) {
+        // An A/B subject test: a random group gets each subject, queued in turn so a slow send pace reaches both
+        // alike. Everyone else is saved to get the winner; the measure is fixed now so a settings change cannot flip it.
+        const order = eligible.map((p) => [Math.random(), p]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+        for (let i = 0; i < n; i++) { send(order[i], 'A'); send(order[n + i], 'B'); }
+        const metric = db.get('SELECT track_opens FROM brands WHERE id = ?', c.brand_id)?.track_opens ? 'opened' : 'clicked';
+        db.run(`UPDATE campaigns SET status = 'testing', started_at = ?, ab_metric = ?, ab_rest = ? WHERE id = ?`, now, metric, JSON.stringify(order.slice(2 * n).map((p) => p.id)), c.id);
+        return;
+      }
+      for (const p of eligible) send(p);
       db.run(`UPDATE campaigns SET status = 'sending', started_at = ? WHERE id = ?`, now, c.id);
     });
   }
-  for (const c of db.all(`SELECT * FROM campaigns WHERE status = 'sending'`)) {
+  for (const c of db.all(`SELECT * FROM campaigns WHERE status IN ('sending', 'testing')`)) {
     const left = db.get(`SELECT COUNT(*) AS n FROM messages WHERE campaign_id = ? AND status IN ('queued','sending')`, c.id).n;
     // Stop a real email send early if it is bouncing or being reported as spam. One with nobody left is simply finished.
     if (left && c.approved_live && c.channel !== 'sms' && checkCampaign(app, c)) continue;
+    // The wait starts once both test groups are out, so a slow pace cannot cut the second subject's time short.
+    if (c.status === 'testing') { if (!left && now >= abDeadline(app, c)) pickWinner(app, c); continue; }
     if (!left) db.run(`UPDATE campaigns SET status = 'sent', finished_at = ? WHERE id = ?`, now, c.id);
   }
 }
+
+// How many people try each subject: ab_pct of the audience per subject, and at least 20 each, or there is no test
+// (with fewer, one open decides the winner).
+export const AB_MIN_GROUP = 20;
+export function abGroupSize(c, total) {
+  if (c.channel === 'sms' || !String(c.subject_b || '').trim() || !(c.ab_pct > 0)) return 0;
+  const n = Math.floor(total * Math.min(c.ab_pct, 50) / 100);
+  return n >= AB_MIN_GROUP ? n : 0;
+}
+
+// The winner has the higher open rate (click rate when opens are not tracked); a tie goes to the first subject.
+// Then everyone else in the audience, as it is now, gets the winning subject.
+function abResults(app, c) {
+  const rows = app.db.all(`SELECT variant, SUM(status IN ('sent','dry')) AS sent, SUM(opened_at IS NOT NULL) AS opened, SUM(clicked_at IS NOT NULL) AS clicked
+    FROM messages WHERE campaign_id = ? AND variant IN ('A','B') GROUP BY variant`, c.id);
+  const out = { A: { sent: 0, opened: 0, clicked: 0 }, B: { sent: 0, opened: 0, clicked: 0 } };
+  for (const r of rows) out[r.variant] = { sent: r.sent || 0, opened: r.opened || 0, clicked: r.clicked || 0 };
+  return out;
+}
+// When the winner is picked: ab_hours after the last test email went out (or after a resume, if later).
+export function abDeadline(app, c) {
+  const last = app.db.get(`SELECT MAX(sent_at) AS t FROM messages WHERE campaign_id = ? AND variant IN ('A','B')`, c.id)?.t;
+  return Math.max(Number(last || 0), Number(c.resumed_at || c.started_at || 0)) + c.ab_hours * 3600e3;
+}
+function pickWinner(app, c) {
+  const { db } = app;
+  const r = abResults(app, c);
+  if (!r.A.sent && !r.B.sent) {
+    // Nobody got either subject, so there is nothing to compare. Stop and let the owner look, rather than guess.
+    db.run(`UPDATE campaigns SET status = 'paused', paused_reason = ? WHERE id = ? AND status = 'testing'`,
+      'Subject test paused: none of the test emails went out, so there is no winner yet. Check the Outbox for why, fix it, then resume.', c.id);
+    return;
+  }
+  const by = c.ab_metric === 'clicked' ? 'clicked' : 'opened';
+  const rate = (v) => (r[v].sent ? r[v][by] / r[v].sent : 0);
+  const winner = rate('B') > rate('A') ? 'B' : 'A';
+  db.tx(() => {
+    if (db.get('SELECT status FROM campaigns WHERE id = ?', c.id)?.status !== 'testing') return;
+    // Only the people saved at the start, and only those still eligible now (anyone who unsubscribed is left out).
+    const rest = new Set(JSON.parse(c.ab_rest || '[]'));
+    const { eligible } = audienceProfiles(app, c.brand_id, c.audience, c.channel);
+    // 'A+' / 'B+': the winner's subject, kept apart from the test groups in the results.
+    for (const p of eligible.filter((x) => rest.has(x.id))) enqueue(app, { brand_id: c.brand_id, profile_id: p.id, kind: 'campaign', channel: 'email', campaign_id: c.id, to_email: p.email, variant: winner + '+' });
+    db.run(`UPDATE campaigns SET status = 'sending', ab_winner = ? WHERE id = ?`, winner, c.id);
+    db.run('INSERT INTO audit(brand_id, action, detail, ts) VALUES(?,?,?,?)', c.brand_id, 'campaign.ab_winner',
+      `${c.name}: subject ${winner} won (${by} A ${r.A[by]}/${r.A.sent}, B ${r.B[by]}/${r.B.sent})`, app.now());
+  });
+}
+export { abResults };
 
 export function campaignStats(app, campaignId) {
   const s = app.db.get(
@@ -123,6 +185,11 @@ export function campaignStats(app, campaignId) {
             SUM(status = 'skipped') AS skipped, SUM(status = 'failed') AS failed,
             SUM(opened_at IS NOT NULL) AS opened, SUM(clicked_at IS NOT NULL) AS clicked
        FROM messages WHERE campaign_id = ?`, campaignId);
-  const c = app.db.get('SELECT id, brand_id FROM campaigns WHERE id = ?', campaignId);
-  return { ...s, money: c ? campaignRevenue(app, c) : { revenue: 0, orders: 0, currency: '' } };
+  const c = app.db.get('SELECT * FROM campaigns WHERE id = ?', campaignId);
+  const tested = c && app.db.get(`SELECT 1 AS x FROM messages WHERE campaign_id = ? AND variant = 'A' LIMIT 1`, c.id);
+  // People saved for the winner who have not been queued yet (the test is running or paused before its winner).
+  const holding = tested && !c.ab_winner && ['testing', 'paused'].includes(c.status);
+  const busy = c && app.db.get(`SELECT 1 AS x FROM messages WHERE campaign_id = ? AND status IN ('queued','sending') LIMIT 1`, c.id);
+  return { ...s, money: c ? campaignRevenue(app, c) : { revenue: 0, orders: 0, currency: '' }, ab: tested ? abResults(app, c) : null,
+    ab_waiting: holding ? JSON.parse(c.ab_rest || '[]').length : 0, ab_until: c?.status === 'testing' && !busy ? abDeadline(app, c) : null };
 }

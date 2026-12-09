@@ -247,6 +247,16 @@ export const MIGRATIONS = [
     status TEXT NOT NULL DEFAULT 'active', source TEXT NOT NULL DEFAULT '', sold_30d INTEGER NOT NULL DEFAULT 0, shop_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
     PRIMARY KEY(brand_id, product_id));
   `,
+  // A/B subject tests: a second subject, the share of the audience each subject is tried on, how long to wait, the winner.
+  `
+  ALTER TABLE campaigns ADD COLUMN subject_b TEXT NOT NULL DEFAULT '';
+  ALTER TABLE campaigns ADD COLUMN ab_pct INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE campaigns ADD COLUMN ab_hours INTEGER NOT NULL DEFAULT 4;
+  ALTER TABLE campaigns ADD COLUMN ab_winner TEXT NOT NULL DEFAULT '';
+  ALTER TABLE campaigns ADD COLUMN ab_metric TEXT NOT NULL DEFAULT '';
+  ALTER TABLE campaigns ADD COLUMN ab_rest TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE messages ADD COLUMN variant TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export function openDb(file = ':memory:') {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0 (2026-12-09)
+
+**Subject line tests**
+- A campaign can try two subject lines. Write a second subject and pick a test size (10%, 20% or 30% of the audience for each subject) and a wait (1 to 24 hours).
+- Each subject goes to its own random group. The wait starts once the test emails are all out. Then the subject with the higher open rate (click rate when open tracking is off) goes to everyone else who was in the audience at the start and is still subscribed. A tie goes to the first subject. The measure is fixed when the test starts.
+- A test needs at least 20 people per subject. With fewer, everyone gets the first subject right away and no winner is claimed. The review box says which will happen.
+- The campaign page shows both subjects side by side (sent, opened, clicked) and marks the winner. Stop, pause, resume and retry all work during a test, and a test where no email went out pauses instead of guessing.
+- Text message campaigns are not tested.
+
 ## 0.11.0 (2026-12-09)
 
 **Product blocks**

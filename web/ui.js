@@ -228,7 +228,7 @@ export function ago(ts) {
 
 const STATUS = {
   subscribed: ['good', 'Subscribed'], none: ['', 'No consent yet'], unsubscribed: ['warn', 'Unsubscribed'], bounced: ['bad', 'Bounced'], complained: ['bad', 'Reported spam'],
-  sent: ['good', 'Sent'], dry: ['info', 'Test mode'], queued: ['warn', 'Waiting'], sending: ['warn', 'Sending'], failed: ['bad', 'Failed'], skipped: ['', 'Skipped'],
+  sent: ['good', 'Sent'], dry: ['info', 'Test mode'], queued: ['warn', 'Waiting'], sending: ['warn', 'Sending'], testing: ['warn', 'Testing subjects'], failed: ['bad', 'Failed'], skipped: ['', 'Skipped'],
   draft: ['', 'Draft'], live: ['good', 'On'], paused: ['warn', 'Paused'], scheduled: ['info', 'Approved'], cancelled: ['', 'Cancelled'],
   active: ['info', 'In progress'], done: ['good', 'Finished'], exited: ['', 'Left early'],
 };
