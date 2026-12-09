@@ -1,0 +1,360 @@
+// Connected apps: Claude, ChatGPT and other assistants reach a login's brands through one MCP endpoint (/mcp),
+// signed in with OAuth 2.1 (dynamic client registration, PKCE S256, no client secrets).
+// What a connected app can do is fixed here: read results and people, write DRAFT campaigns, send one test to the
+// login's own address. It can never approve, schedule or send a campaign, delete anything or touch settings.
+// Every tool goes through the same admin route a person would use, so the same checks and brand access apply.
+import crypto from 'node:crypto';
+import { fail, createLimiter } from './http.js';
+import { rand, sha } from './crypto.js';
+import { canSeeBrand } from './accounts.js';
+import { isSuspended } from './hosted.js';
+
+const CODE_MS = 10 * 60e3;
+const ACCESS_MS = 3600e3;
+const REFRESH_MS = 60 * 86400e3;
+const SCOPES = ['read', 'draft'];
+const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const str = (v, max = 300) => String(v ?? '').slice(0, max);
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Expose-Headers': 'WWW-Authenticate' };
+const cors = (res) => { for (const [k, v] of Object.entries(CORS)) res.setHeader(k, v); };
+
+// Where an app may send people back after they allow it: a web address over https, or this computer (desktop apps).
+export function okRedirect(uri) {
+  try {
+    const u = new URL(uri);
+    if (u.hash || u.username || u.password) return false;
+    if (u.protocol === 'https:') return true;
+    return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+  } catch { return false; }
+}
+// No scope asked for means both; a scope asked for that we do not know is refused, never widened.
+const cleanScope = (s) => { const ask = String(s || '').split(/\s+/).filter(Boolean); if (!ask.length) return SCOPES.join(' '); return ask.every((x) => SCOPES.includes(x)) ? [...new Set(ask)].join(' ') : ''; };
+const pkce = (verifier) => crypto.createHash('sha256').update(String(verifier)).digest('base64url');
+const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
+
+export function connectorRoutes(r, app, { session, sendHtml, sameOrigin, version }) {
+  const { db } = app;
+  const base = app.cfg.publicUrl;
+  const resource = `${base}/mcp`;
+  const limiter = createLimiter();
+  const oauthError = (res, status, error, description) => { res.statusCode = status; return { error, error_description: description }; };
+
+  // ---- discovery ----
+  const protectedResource = ({ res }) => { cors(res); return { resource, authorization_servers: [base], scopes_supported: SCOPES, bearer_methods_supported: ['header'], resource_name: 'Own Your Email' }; };
+  r.get('/.well-known/oauth-protected-resource', protectedResource, { public: true });
+  r.get('/.well-known/oauth-protected-resource/mcp', protectedResource, { public: true });
+  const authServer = ({ res }) => {
+    cors(res);
+    return {
+      issuer: base, authorization_endpoint: `${base}/oauth/authorize`, token_endpoint: `${base}/oauth/token`, registration_endpoint: `${base}/oauth/register`,
+      response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: ['none'], scopes_supported: SCOPES, service_documentation: `${base}/welcome`,
+    };
+  };
+  r.get('/.well-known/oauth-authorization-server', authServer, { public: true });
+  r.get('/.well-known/openid-configuration', authServer, { public: true });
+  for (const p of ['/oauth/register', '/oauth/token', '/mcp']) r.options(p, ({ res }) => { cors(res); res.writeHead(204); res.end(); return null; }, { public: true });
+
+  // ---- registration: any app may register; what it can do still needs a person to allow it ----
+  r.post('/oauth/register', ({ body, res }) => {
+    cors(res);
+    const uris = Array.isArray(body.redirect_uris) ? body.redirect_uris.map(String).slice(0, 10) : [];
+    if (!uris.length || !uris.every((u) => u.length <= 500 && okRedirect(u))) return oauthError(res, 400, 'invalid_redirect_uri', 'Each redirect URI must be https, or http on localhost.');
+    const id = 'oye_' + rand(18);
+    const name = str(body.client_name, 80).replace(/[\r\n<>]/g, '').trim() || 'An app';
+    db.run('INSERT INTO oauth_clients(id, name, redirect_uris, created_at) VALUES(?,?,?,?)', id, name, JSON.stringify(uris), app.now());
+    res.statusCode = 201;
+    return { client_id: id, client_id_issued_at: Math.floor(app.now() / 1000), client_name: name, redirect_uris: uris, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' };
+  }, { public: true, limit: [30, 3600e3] });
+
+  // ---- the allow screen ----
+  const page = (res, title, inner, formTo = '') => sendHtml(res, 200, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · Own Your Email</title></head>
+<body style="margin:0;background:#fbf6ea;font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#1d1d1b">
+<main style="max-width:460px;margin:48px auto;padding:28px;background:#fff;border:2px solid #1d1d1b;border-radius:10px">
+<p style="margin:0 0 6px;font-weight:700">Own Your Email</p><h1 style="font-size:22px;margin:0 0 14px">${esc(title)}</h1>${inner}</main></body></html>`,
+  // The form may only post here, and the browser may then follow our redirect back to the app that asked.
+  { 'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${formTo ? ' ' + formTo : ''}; base-uri 'none'; frame-ancestors 'none'` });
+  const btn = 'display:inline-block;padding:10px 16px;border:2px solid #1d1d1b;border-radius:8px;font:inherit;font-weight:700;text-decoration:none;color:#1d1d1b;cursor:pointer';
+
+  // Checks the request an app sent people here with. Anything wrong is shown on our page and never redirected:
+  // anyone can register a return address, so an error redirect before the person decides would be an open redirect.
+  const readRequest = (q) => {
+    const client = db.get('SELECT * FROM oauth_clients WHERE id = ?', str(q.client_id, 100));
+    if (!client) return { problem: 'This app is not registered with Own Your Email. Go back to the app and connect again.' };
+    const redirect = str(q.redirect_uri, 500);
+    if (!JSON.parse(client.redirect_uris).includes(redirect)) return { problem: 'The return address this app gave does not match the one it registered.' };
+    const back = (params) => { const u = new URL(redirect); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v); if (q.state) u.searchParams.set('state', String(q.state)); /* returned exactly as sent, or the app rejects it */ return u.toString(); };
+    if (q.response_type !== 'code') return { problem: 'This app asked to sign in in a way Own Your Email does not support.' };
+    if (q.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(String(q.code_challenge || ''))) return { problem: 'This app did not send the security check Own Your Email needs (PKCE).' };
+    if (q.resource && ![resource, base].includes(String(q.resource).replace(/\/+$/, ''))) return { problem: 'This app asked for access to a different server.' };
+    const scope = cleanScope(q.scope);
+    if (!scope) return { problem: 'This app asked for access Own Your Email does not offer.' };
+    return { client, redirect, back, scope, challenge: String(q.code_challenge) };
+  };
+  const redirectTo = (res, to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); return null; };
+
+  r.get('/oauth/authorize', ({ req, res, query }) => {
+    const q = Object.fromEntries(query);
+    const rq = readRequest(q);
+    if (rq.problem) return page(res, 'This link does not work', `<p>${esc(rq.problem)}</p><p>Go back to the app and connect again.</p>`) ?? null;
+    const user = session(req);
+    const self = `/oauth/authorize?${new URLSearchParams(q)}`;
+    if (!user) {
+      // The sign-in cookie is not sent on a link from another site. One reload from this page sends it, if there is one.
+      if (!q._again) return page(res, 'One moment', `<meta http-equiv="refresh" content="0;url=${esc(self + '&_again=1')}"><p><a href="${esc(self + '&_again=1')}">Continue</a></p>`) ?? null;
+      const back = self.replace(/&_again=1/g, '');
+      return page(res, `Sign in to connect ${rq.client.name}`, `<p>Sign in to Own Your Email first. You come straight back here to allow it.</p><p><a style="${btn}" href="${esc('/?signin&back=' + encodeURIComponent(back))}">Sign in</a></p>`) ?? null;
+    }
+    const writes = rq.scope.includes('draft');
+    const reads = rq.scope.includes('read');
+    const host = new URL(rq.redirect).host;
+    return page(res, `Connect ${rq.client.name}?`, `
+<p><b>${esc(rq.client.name)}</b> wants to use your Own Your Email account (${esc(user.email)}), for every brand this login can see.</p>
+<p style="margin:0 0 4px">It will be able to:</p><ul style="margin:0 0 12px;padding-left:20px">${reads ? '<li>Read your brands, lists, people, campaigns and their results</li>' : ''}${writes ? '<li>Write and edit draft campaigns</li><li>Send a test email to your own address</li>' : ''}</ul>
+<p style="margin:0 0 4px">It will never be able to:</p><ul style="margin:0 0 12px;padding-left:20px"><li>Approve or send a campaign. You do that yourself, in the app.</li><li>Delete anything or change settings</li></ul>
+<p style="font-size:14px;color:#555">After you allow it, you go back to <b>${esc(host)}</b>. You can disconnect it any time in Settings.</p>
+<form method="post" action="/oauth/authorize" style="display:flex;gap:10px;margin-top:16px">
+${Object.entries({ ...q, _again: '' }).filter(([k]) => k !== '_again').map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')}
+<input type="hidden" name="csrf" value="${esc(user.csrf)}">
+<button style="${btn};background:#f6d55c" name="decision" value="allow" type="submit">Allow</button>
+<button style="${btn};background:#fff" name="decision" value="deny" type="submit">Cancel</button></form>`, new URL(rq.redirect).origin) ?? null;
+  }, { public: true, limit: [60, 15 * 60e3] });
+
+  r.post('/oauth/authorize', ({ req, res, body }) => {
+    const user = session(req);
+    if (!user || !sameOrigin(req) || body.csrf !== user.csrf) return page(res, 'Please try again', '<p>Your sign-in changed. Go back to the app and connect again.</p>') ?? null;
+    const rq = readRequest(body);
+    if (rq.problem) return page(res, 'This link does not work', `<p>${esc(rq.problem)}</p>`) ?? null;
+    if (body.decision !== 'allow') return redirectTo(res, rq.back({ error: 'access_denied' }));
+    const code = rand(32);
+    db.run('DELETE FROM oauth_codes WHERE expires_at < ?', app.now());
+    db.run('INSERT INTO oauth_codes(code_hash, client_id, user_id, scope, redirect_uri, challenge, expires_at) VALUES(?,?,?,?,?,?,?)',
+      sha(code), rq.client.id, user.user_id, rq.scope, rq.redirect, rq.challenge, app.now() + CODE_MS);
+    db.run('INSERT INTO audit(brand_id, action, detail, ts) VALUES(NULL,?,?,?)', 'connector.allowed', str(`${rq.client.name} for ${user.email}`, 500), app.now());
+    return redirectTo(res, rq.back({ code, iss: base }));
+  }, { public: true, limit: [30, 15 * 60e3] });
+
+  // ---- tokens ----
+  const issue = (grantId, scope) => {
+    const access = 'oyea_' + rand(32); const refresh = 'oyer_' + rand(32);
+    db.run('DELETE FROM oauth_tokens WHERE grant_id = ? AND expires_at < ?', grantId, app.now());
+    db.run('INSERT INTO oauth_tokens(token_hash, grant_id, kind, scope, expires_at) VALUES(?,?,?,?,?)', sha(access), grantId, 'access', scope, app.now() + ACCESS_MS);
+    db.run('INSERT INTO oauth_tokens(token_hash, grant_id, kind, scope, expires_at) VALUES(?,?,?,?,?)', sha(refresh), grantId, 'refresh', scope, app.now() + REFRESH_MS);
+    return { access_token: access, token_type: 'Bearer', expires_in: ACCESS_MS / 1000, refresh_token: refresh, scope };
+  };
+  r.post('/oauth/token', ({ res, body }) => {
+    cors(res);
+    res.setHeader('Pragma', 'no-cache');
+    if (body.resource && ![resource, base].includes(String(body.resource).replace(/\/+$/, ''))) return oauthError(res, 400, 'invalid_target', 'Tokens here are only for this server.');
+    if (body.grant_type === 'authorization_code') {
+      return db.tx(() => {
+        const row = db.get('SELECT * FROM oauth_codes WHERE code_hash = ?', sha(str(body.code, 200)));
+        if (row) db.run('DELETE FROM oauth_codes WHERE code_hash = ?', row.code_hash); // one use only, right or wrong
+        if (!row || row.expires_at < app.now() || row.client_id !== str(body.client_id, 100) || row.redirect_uri !== str(body.redirect_uri, 500)) return oauthError(res, 400, 'invalid_grant', 'That sign-in code is not valid. Connect again.');
+        if (!VERIFIER.test(String(body.code_verifier || '')) || pkce(body.code_verifier) !== row.challenge) return oauthError(res, 400, 'invalid_grant', 'The code verifier does not match.');
+        const grantId = db.insert('INSERT INTO oauth_grants(client_id, user_id, scope, redirect_uri, created_at, last_used_at) VALUES(?,?,?,?,?,?)', row.client_id, row.user_id, row.scope, row.redirect_uri, app.now(), app.now());
+        return issue(grantId, row.scope);
+      });
+    }
+    if (body.grant_type === 'refresh_token') {
+      return db.tx(() => {
+        const t = db.get(`SELECT t.*, g.client_id FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ? AND t.kind IN ('refresh','refresh_used')`, sha(str(body.refresh_token, 200)));
+        if (!t || t.expires_at < app.now() || (body.client_id && t.client_id !== str(body.client_id, 100))) return oauthError(res, 400, 'invalid_grant', 'Connect again.');
+        if (t.kind === 'refresh_used') {
+          // A refresh token comes back after it was already swapped: one of the two copies was stolen. End the whole connection.
+          db.run('DELETE FROM oauth_grants WHERE id = ?', t.grant_id);
+          db.run('INSERT INTO audit(brand_id, action, detail, ts) VALUES(NULL,?,?,?)', 'connector.revoked', 'a used refresh token came back, so the connection was ended', app.now());
+          return oauthError(res, 400, 'invalid_grant', 'Connect again.');
+        }
+        // Used once; kept (as used) until it would have expired, so a second use can be spotted.
+        // A narrower scope may be asked for; never a wider one.
+        const ask = body.scope ? cleanScope(body.scope) : t.scope;
+        if (!ask || !ask.split(' ').every((s) => t.scope.split(' ').includes(s))) return oauthError(res, 400, 'invalid_scope', 'That is more than this connection was allowed.');
+        db.run(`UPDATE oauth_tokens SET kind = 'refresh_used' WHERE token_hash = ?`, t.token_hash);
+        return issue(t.grant_id, ask);
+      });
+    }
+    return oauthError(res, 400, 'unsupported_grant_type', 'Use authorization_code or refresh_token.');
+  }, { public: true, limit: [120, 60e3] });
+
+  // The login behind an access token, shaped like a signed-in session so admin routes treat it the same.
+  const tokenUser = (req) => {
+    const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || ''));
+    if (!m) return null;
+    const t = db.get(`SELECT t.grant_id, t.expires_at, t.scope, g.client_id, u.id AS user_id, u.email, u.name, u.role, u.all_brands
+      FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id WHERE t.token_hash = ? AND t.kind = 'access'`, sha(m[1]));
+    if (!t || t.expires_at < app.now()) return null;
+    if (t.role !== 'owner' && isSuspended(app, t.user_id)) return null;
+    db.run('UPDATE oauth_grants SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)', app.now(), t.grant_id, app.now() - 60e3);
+    return t;
+  };
+
+  // ---- calling the app's own routes ----
+  const call = async (user, method, path, body = {}, query = '') => {
+    const found = r.match(method, path);
+    // Only signed-in, non-owner-only routes. The tool list below decides which of those are used at all.
+    if (!found || found.opts.public || found.opts.owner) fail(403, 'Connected apps cannot do that.');
+    const ctx = { req: { headers: {} }, res: { statusCode: 0, setHeader() {}, writableEnded: false }, params: found.params, query: new URLSearchParams(query), body, app, user, ip: 'connector' };
+    if (found.params.bid !== undefined) {
+      ctx.brand = db.get('SELECT * FROM brands WHERE id = ?', Number(found.params.bid) || 0);
+      if (!ctx.brand || !canSeeBrand(app, user, ctx.brand.id)) fail(404, 'That brand does not exist, or this login cannot see it. Use list_brands.');
+    }
+    return found.handler(ctx);
+  };
+  const bid = (a) => { const n = Number(a.brand_id); if (!Number.isInteger(n) || n < 1) fail(400, 'brand_id is required. Get it from list_brands.'); return n; };
+  const cid = (a) => { const n = Number(a.campaign_id); if (!Number.isInteger(n) || n < 1) fail(400, 'campaign_id is required.'); return n; };
+  const reviewLink = (b, c) => `${base}/?signin#/b/${b}/campaigns/${c}`;
+  const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+  const stats = (s) => pick(s || {}, ['sent', 'dry', 'queued', 'failed', 'skipped', 'opened', 'clicked', 'money', 'ab']);
+  const campaignBody = (a) => {
+    const out = {};
+    if (a.name !== undefined) out.name = a.name;
+    if (a.subject !== undefined) out.subject = a.subject;
+    if (a.preview_text !== undefined) out.preheader = a.preview_text;
+    if (a.blocks !== undefined) { out.blocks = a.blocks; out.mode = 'blocks'; }
+    if (a.audience !== undefined) out.audience = a.audience;
+    if (a.second_subject !== undefined) out.subject_b = a.second_subject;
+    if (a.test_percent !== undefined) out.ab_pct = [0, 10, 20, 30].includes(Number(a.test_percent)) ? Number(a.test_percent) : fail(400, 'test_percent must be 0, 10, 20 or 30.');
+    if (a.test_hours !== undefined) out.ab_hours = a.test_hours;
+    return out;
+  };
+
+  const AUDIENCE = { type: 'object', description: 'Who gets it. Ids come from list_audiences. Only subscribed people are ever included.', properties: {
+    all: { type: 'boolean', description: 'Every subscriber of the brand' }, lists: { type: 'array', items: { type: 'integer' } }, segments: { type: 'array', items: { type: 'integer' } },
+    exclude_lists: { type: 'array', items: { type: 'integer' } }, exclude_segments: { type: 'array', items: { type: 'integer' } },
+    skip_unengaged: { type: 'boolean', description: 'Leave out people who never open' } } };
+  const BLOCKS = { type: 'array', description: 'The email, top to bottom. Text takes simple markdown and merge tags such as {{ first_name|default:"there" }}.', items: { type: 'object', properties: {
+    type: { type: 'string', enum: ['heading', 'text', 'button', 'image', 'divider'] }, text: { type: 'string' }, label: { type: 'string', description: 'Button text' },
+    url: { type: 'string', description: 'Button link' }, src: { type: 'string', description: 'Image address (https)' }, alt: { type: 'string' } }, required: ['type'] } };
+  const CONTENT = { name: { type: 'string', description: 'Internal name' }, subject: { type: 'string' }, preview_text: { type: 'string', description: 'The grey line after the subject in the inbox' },
+    blocks: BLOCKS, audience: AUDIENCE, second_subject: { type: 'string', description: 'Optional A/B test: a second subject line' },
+    test_percent: { type: 'integer', enum: [0, 10, 20, 30], description: 'Share of the audience that tries each subject (0 = no test). Needs at least 20 people per subject.' },
+    test_hours: { type: 'integer', minimum: 1, maximum: 24, description: 'Hours after the test emails go out before the winner goes to everyone else' } };
+  const B_ID = { brand_id: { type: 'integer', description: 'From list_brands' } };
+  const C_ID = { ...B_ID, campaign_id: { type: 'integer' } };
+  const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+  const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+
+  const TOOLS = [
+    { name: 'list_brands', title: 'List brands', description: 'The brands this login can see, with their ids and subscriber counts. Start here.', annotations: READ, props: {}, run: async (u) => {
+      const d = await call(u, 'GET', '/api/admin/brands');
+      return { brands: d.brands.map((b) => ({ id: b.id, name: b.name, live: b.live, from_email: b.from_email, website: b.website, people: b.stats.people, subscribed: b.stats.subscribed, live_automations: b.stats.live_flows })) };
+    } },
+    { name: 'brand_overview', title: 'Brand overview', description: 'The last 30 days for one brand: emails sent, opens, clicks, money made, new people, unsubscribes.', annotations: READ, props: B_ID, required: ['brand_id'], run: async (u, a) => {
+      const d = await call(u, 'GET', `/api/admin/b/${bid(a)}/dashboard`);
+      return { last_30_days: { messages: d.messages, people: d.people, unsubscribed: d.unsubscribed, money: d.money }, counts: d.counts, setup_left: d.checklist.filter((x) => !x.done).map((x) => x.label) };
+    } },
+    { name: 'list_audiences', title: 'List lists and segments', description: 'The lists and segments of a brand, with how many subscribed people each has. Use their ids in a campaign audience.', annotations: READ, props: B_ID, required: ['brand_id'], run: async (u, a) => {
+      const d = await call(u, 'GET', `/api/admin/b/${bid(a)}/lists`);
+      return { lists: d.lists.map((l) => pick(l, ['id', 'name', 'description', 'members', 'subscribed'])), segments: d.segments.map((s) => pick(s, ['id', 'name'])) };
+    } },
+    { name: 'find_people', title: 'Find people', description: 'Search a brand\'s people by name or email, or list who is on a list or in a segment. 50 a page.', annotations: READ,
+      props: { ...B_ID, search: { type: 'string' }, list_id: { type: 'integer' }, segment_id: { type: 'integer' }, status: { type: 'string', enum: ['subscribed', 'unsubscribed', 'bounced', 'complained'] }, page: { type: 'integer', minimum: 1 } }, required: ['brand_id'], run: async (u, a) => {
+        const q = new URLSearchParams({ page: String(a.page || 1), ...(a.search ? { q: str(a.search, 100) } : {}), ...(a.list_id ? { list: String(a.list_id) } : {}), ...(a.segment_id ? { segment: String(a.segment_id) } : {}), ...(a.status ? { status: a.status } : {}) });
+        const d = await call(u, 'GET', `/api/admin/b/${bid(a)}/profiles`, {}, q.toString());
+        return { total: d.total, page: d.page, people: d.rows.map((p) => pick(p, ['id', 'email', 'first_name', 'last_name', 'status', 'created_at'])) };
+      } },
+    { name: 'list_campaigns', title: 'List campaigns', description: 'Every campaign of a brand, newest first, with status and results (sent, opened, clicked, money made).', annotations: READ, props: B_ID, required: ['brand_id'], run: async (u, a) => {
+      const d = await call(u, 'GET', `/api/admin/b/${bid(a)}/campaigns`);
+      return { campaigns: d.campaigns.map((c) => ({ ...pick(c, ['id', 'name', 'status', 'channel', 'subject', 'subject_b', 'ab_winner', 'started_at', 'finished_at']), results: stats(c.stats) })) };
+    } },
+    { name: 'campaign_report', title: 'Campaign report', description: 'One campaign in full: its content, audience, results and A/B subject test results.', annotations: READ, props: C_ID, required: ['brand_id', 'campaign_id'], run: async (u, a) => {
+      const d = await call(u, 'GET', `/api/admin/b/${bid(a)}/campaigns/${cid(a)}`);
+      const c = d.campaign;
+      return { campaign: { ...pick(c, ['id', 'name', 'status', 'channel', 'subject', 'preheader', 'subject_b', 'ab_pct', 'ab_hours', 'ab_winner', 'mode', 'sms_body', 'audience', 'started_at', 'finished_at']),
+        ...(c.mode === 'html' ? { html: str(c.html, 100000) } : { blocks: c.blocks }) }, audience_size: d.audience.eligible, results: stats(d.stats), review_link: reviewLink(bid(a), c.id) };
+    } },
+    { name: 'list_automations', title: 'List automations', description: 'A brand\'s automations (welcome series, abandoned cart and so on) with how many people went through and money made.', annotations: READ, props: B_ID, required: ['brand_id'], run: async (u, a) => {
+      const d = await call(u, 'GET', `/api/admin/b/${bid(a)}/flows`);
+      return { automations: d.flows.map((f) => ({ ...pick(f, ['id', 'name', 'status', 'kind', 'emails']), runs: f.stats, money: f.money })) };
+    } },
+    { name: 'draft_campaign', title: 'Draft a campaign', description: 'Write a new email campaign as a DRAFT. Nothing is sent: the owner reviews and approves it in Own Your Email, using the review_link returned.', annotations: WRITE, scope: 'draft',
+      props: { ...B_ID, ...CONTENT }, required: ['brand_id', 'subject', 'blocks'], run: async (u, a) => {
+        const b = bid(a);
+        const { id } = await call(u, 'POST', `/api/admin/b/${b}/campaigns`, { name: 'Untitled campaign', audience: { all: true }, ...campaignBody(a), channel: 'email' });
+        const d = await call(u, 'GET', `/api/admin/b/${b}/campaigns/${id}`);
+        return { campaign_id: id, status: 'draft', audience_size: d.audience.eligible, review_link: reviewLink(b, id), note: 'Saved as a draft. Nothing was sent. Open the review link to approve it.' };
+      } },
+    { name: 'edit_campaign', title: 'Edit a draft', description: 'Change a draft campaign. Only the fields given change. A campaign that has been approved cannot be edited.', annotations: WRITE, scope: 'draft',
+      props: { ...C_ID, ...CONTENT }, required: ['brand_id', 'campaign_id'], run: async (u, a) => {
+        const b = bid(a); const c = cid(a);
+        await call(u, 'PATCH', `/api/admin/b/${b}/campaigns/${c}`, campaignBody(a));
+        const d = await call(u, 'GET', `/api/admin/b/${b}/campaigns/${c}`);
+        return { campaign_id: c, status: d.campaign.status, audience_size: d.audience.eligible, review_link: reviewLink(b, c) };
+      } },
+    { name: 'check_campaign', title: 'Check a campaign before sending', description: 'Runs the pre-send check on a campaign: problems that would stop approval, warnings worth a look, and how many people it would reach.', annotations: READ, props: C_ID, required: ['brand_id', 'campaign_id'], run: async (u, a) => {
+      const b = bid(a); const c = cid(a);
+      const [d, check] = [await call(u, 'GET', `/api/admin/b/${b}/campaigns/${c}`), await call(u, 'GET', `/api/admin/b/${b}/campaigns/${c}/check`)];
+      return { status: d.campaign.status, audience_size: d.audience.eligible, left_out: d.audience.left_out, must_fix: check.stops.map((x) => x.text), worth_a_look: check.warns.map((x) => x.text), review_link: reviewLink(b, c) };
+    } },
+    { name: 'send_test', title: 'Send a test to yourself', description: 'Sends one test of a campaign to this login\'s own email address, with sample details filled in. It cannot send to anyone else.', annotations: { ...WRITE, openWorldHint: true }, scope: 'draft', props: C_ID, required: ['brand_id', 'campaign_id'], run: async (u, a) => {
+      const b = bid(a);
+      const d = await call(u, 'GET', `/api/admin/b/${b}/campaigns/${cid(a)}`);
+      if (d.campaign.channel === 'sms') fail(400, 'Text message campaigns are tested from the app.');
+      const r = await call(u, 'POST', `/api/admin/b/${b}/test-send`, { content: d.campaign, to: u.email, marketing: true });
+      return { sent_to: u.email, status: r.message?.status, note: r.message?.status === 'dry' ? 'The brand is in test mode, so the test was written to the Outbox instead of emailed.' : r.message?.reason || '' };
+    } },
+  ];
+  const toolList = TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, annotations: { title: t.title, ...t.annotations },
+    inputSchema: { type: 'object', properties: t.props, ...(t.required ? { required: t.required } : {}), additionalProperties: false } }));
+
+  // ---- the MCP endpoint: JSON-RPC over plain HTTP POST, answered with JSON (no streams needed) ----
+  const challenge = (res) => { res.writeHead(401, { ...CORS, 'Content-Type': 'application/json', 'WWW-Authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="${SCOPES.join(' ')}"` }); res.end(JSON.stringify({ error: 'invalid_token', error_description: 'Connect again.' })); return null; };
+  r.get('/mcp', ({ req, res }) => { if (!tokenUser(req)) return challenge(res); res.writeHead(405, { ...CORS, Allow: 'POST' }); res.end(); return null; }, { public: true });
+  r.post('/mcp', async ({ req, res, body }) => {
+    cors(res);
+    const user = tokenUser(req);
+    if (!user) return challenge(res);
+    if (!limiter(`mcp:${user.grant_id}`, 120, 60e3, app.now())) { res.statusCode = 429; return { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Too many requests. Wait a minute.' } }; }
+    const msg = body;
+    if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
+      if (msg?.jsonrpc === '2.0' && ('result' in msg || 'error' in msg)) { res.writeHead(202, CORS); res.end(); return null; }
+      res.statusCode = 400; return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Send one JSON-RPC 2.0 message.' } };
+    }
+    if (msg.id === undefined || msg.id === null) { res.writeHead(202, CORS); res.end(); return null; } // a notification needs no answer
+    const ok = (result) => ({ jsonrpc: '2.0', id: msg.id, result });
+    const err = (code, message) => ({ jsonrpc: '2.0', id: msg.id, error: { code, message } });
+    const p = msg.params && typeof msg.params === 'object' ? msg.params : {};
+    switch (msg.method) {
+      case 'initialize':
+        return ok({ protocolVersion: PROTOCOLS.includes(p.protocolVersion) ? p.protocolVersion : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: 'own-your-email', title: 'Own Your Email', version },
+          instructions: 'Own Your Email is email marketing for small shops. Use list_brands first to get brand ids. You can read results and people, and write draft campaigns. You cannot send a campaign: give the owner the review_link so they approve it themselves.' });
+      case 'ping': return ok({});
+      case 'tools/list': return ok({ tools: toolList });
+      case 'tools/call': {
+        const tool = TOOLS.find((t) => t.name === p.name);
+        if (!tool) return err(-32602, `There is no tool called ${str(p.name, 60)}.`);
+        const need = tool.scope || 'read';
+        if (!user.scope.split(' ').includes(need)) return ok({ content: [{ type: 'text', text: `This connection was not allowed to ${need === 'read' ? 'read' : 'write drafts'}. Disconnect it in Settings and connect again to allow it.` }], isError: true });
+        // The test-send route's own hourly limit is per request in the app; here it is per connection.
+        if (tool.name === 'send_test' && !limiter(`send_test:${user.grant_id}`, 20, 3600e3, app.now())) return ok({ content: [{ type: 'text', text: 'That is 20 tests this hour. Try again later.' }], isError: true });
+        const args = p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments) ? p.arguments : {};
+        const missing = (tool.required || []).filter((k) => args[k] === undefined || args[k] === null || args[k] === '');
+        if (missing.length) return ok({ content: [{ type: 'text', text: `Missing: ${missing.join(', ')}.` }], isError: true });
+        try {
+          const out = await tool.run(user, args);
+          return ok({ content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out });
+        } catch (e) {
+          if (!(Number.isInteger(e.status) && e.status < 500)) app.log('connector tool failed', tool.name, e.stack || e.message);
+          return ok({ content: [{ type: 'text', text: Number.isInteger(e.status) && e.status < 500 ? e.message : 'Something went wrong on our side.' }], isError: true });
+        }
+      }
+      default: return err(-32601, `Method not found: ${str(msg.method, 60)}`);
+    }
+  }, { public: true });
+
+  // ---- Settings: the apps a login has connected, and disconnecting them ----
+  r.get('/api/admin/connections', ({ user }) => ({
+    connections: db.all(`SELECT g.id, g.scope, g.created_at, g.last_used_at, g.redirect_uri, c.name FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id WHERE g.user_id = ? ORDER BY g.id DESC`, user.user_id)
+      .map((g) => ({ id: g.id, name: g.name, scope: g.scope, created_at: g.created_at, last_used_at: g.last_used_at, returns_to: (() => { try { return new URL(g.redirect_uri).host; } catch { return ''; } })() })),
+    mcp_url: resource,
+  }));
+  r.delete('/api/admin/connections/:id', ({ user, params }) => {
+    const g = db.get('SELECT g.*, c.name FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id WHERE g.id = ? AND g.user_id = ?', Number(params.id) || 0, user.user_id) || fail(404, 'Not found.');
+    db.run('DELETE FROM oauth_grants WHERE id = ?', g.id);
+    db.run('INSERT INTO audit(brand_id, action, detail, ts) VALUES(NULL,?,?,?)', 'connector.disconnected', str(`${g.name} for ${user.email}`, 500), app.now());
+    return { ok: true };
+  });
+}

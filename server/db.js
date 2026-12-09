@@ -257,6 +257,18 @@ export const MIGRATIONS = [
   ALTER TABLE campaigns ADD COLUMN ab_rest TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE messages ADD COLUMN variant TEXT NOT NULL DEFAULT '';
   `,
+  // Connected apps (Claude, ChatGPT and others) signing in with OAuth. A grant is one login allowing one app;
+  // codes and tokens are stored only as hashes and go when the grant goes.
+  `
+  CREATE TABLE oauth_clients(id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', redirect_uris TEXT NOT NULL, created_at INTEGER NOT NULL);
+  CREATE TABLE oauth_codes(code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, scope TEXT NOT NULL, redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, expires_at INTEGER NOT NULL);
+  CREATE TABLE oauth_grants(id INTEGER PRIMARY KEY AUTOINCREMENT, client_id TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, scope TEXT NOT NULL, redirect_uri TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, last_used_at INTEGER);
+  CREATE TABLE oauth_tokens(token_hash TEXT PRIMARY KEY, grant_id INTEGER NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL);
+  CREATE INDEX oauth_tokens_grant ON oauth_tokens(grant_id);
+  `,
 ];
 
 export function openDb(file = ':memory:') {

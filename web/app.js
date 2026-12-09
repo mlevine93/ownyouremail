@@ -155,7 +155,7 @@ function authScreen(setup, mode) {
     e.preventDefault();
     const r = await api('POST', setup ? '/api/setup' : '/api/login', v);
     state.csrf = r.csrf; state.email = v.email;
-    await start();
+    await start(); // signing in to connect an app goes back to its allow screen from there
   });
   root.className = 'auth';
   root.replaceChildren(h('form', { class: 'card stack', onsubmit: submit },
@@ -188,6 +188,8 @@ async function start() {
   if (m) return joinScreen(root, m[1], start);
   const s = await api('GET', '/api/session');
   if (!s.signed_in) return authScreen(s.setup_needed, s.setup_mode);
+  const back = new URLSearchParams(location.search).get('back') || '';
+  if (back.startsWith('/oauth/authorize?')) { location.href = back; return; }
   state.csrf = s.csrf; state.email = s.email; state.name = s.name; state.role = s.role; state.canAddBrand = !!s.can_add_brand; state.customer = !!s.customer;
   await loadBrands();
   window.removeEventListener('hashchange', route);

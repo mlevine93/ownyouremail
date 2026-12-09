@@ -14,7 +14,7 @@ let kept = null;
 export async function settingsPage(args = []) {
   const b = state.brand;
   if (memo.hash !== location.hash) memo = { hash: location.hash, tab: TABS.some(([k]) => k === args[0]) ? args[0] : 'brand' };
-  const [keys, sup, shop] = await Promise.all([api('GET', B('/keys')), api('GET', B('/suppressions')), api('GET', B('/shopify'))]);
+  const [keys, sup, shop, conn] = await Promise.all([api('GET', B('/keys')), api('GET', B('/suppressions')), api('GET', B('/shopify')), api('GET', '/api/admin/connections').catch((e) => ({ connections: [], mcp_url: '', error: e.message }))]);
   const v = { name: b.name, from_name: b.from_name, from_email: b.from_email, reply_to: b.reply_to, postal_address: b.postal_address, website: b.website, logo_url: b.logo_url, theme: { ...b.theme } };
   let saved = JSON.stringify(v);
   const held = kept?.brand === b.id ? kept : {};
@@ -379,6 +379,14 @@ await fetch("${base}/api/v1/identify", {
       h('div', { class: 'card stack' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Never email these'), h('button', { class: 'btn small', onclick: supImport }, 'Add addresses')),
         h('p', { class: 'muted', style: { margin: 0 } }, hide(num(sup.total)), ` blocked address${sup.total === 1 ? '' : 'es'}. Hard bounces and spam reports land here on their own.`),
         sup.rows.length ? h('ul', { class: 'plain', style: { fontSize: '14px', maxHeight: '180px', overflowY: 'auto' } }, sup.rows.slice(0, 50).map((s) => h('li', { class: 'row', style: { padding: '3px 0' } }, h('span', { class: 'grow' }, hide(s.email)), h('small', {}, `${s.reason} · ${day(s.ts)}`)))) : null),
+      h('div', { class: 'card stack' }, h('h2', {}, 'Connected apps'),
+        h('p', { class: 'muted', style: { margin: 0 } }, 'Let Claude, ChatGPT and other assistants read your results and write draft campaigns for every brand you can see. They can never approve or send a campaign; you do that here.'),
+        h('div', { class: 'row' }, h('span', { style: { minWidth: '110px' } }, 'Connector address'), h('code', { class: 'grow', style: { wordBreak: 'break-all' } }, conn.mcp_url), h('button', { class: 'btn small', onclick: () => copy(conn.mcp_url) }, 'Copy')),
+        h('small', {}, 'In Claude: Settings, then Connectors, then Add custom connector, and paste this address. You will be asked to sign in here and allow it.'),
+        conn.connections.length ? h('table', {}, h('tbody', {}, conn.connections.map((g) => h('tr', {}, h('td', {}, h('b', {}, g.name), h('small', { style: { display: 'block' } }, `returns to ${g.returns_to}`)),
+          h('td', {}, g.scope.includes('draft') ? (g.scope.includes('read') ? 'Read and write drafts' : 'Write drafts only') : 'Read only'), h('td', {}, g.last_used_at ? `last used ${when(g.last_used_at)}` : 'not used yet'),
+          h('td', { style: { textAlign: 'right' } }, h('button', { class: 'btn small danger', onclick: act(async () => { if (await confirmBox(`Disconnect ${g.name}?`, 'It loses access straight away. You can connect it again later.', { label: 'Disconnect', danger: true })) { await api('DELETE', '/api/admin/connections/' + g.id); rerender(); } }) }, 'Disconnect'))))))
+          : conn.error ? h('div', { class: 'note bad' }, `Connected apps did not load: ${conn.error} Reload the page to see and disconnect them.`) : h('small', {}, 'No apps connected yet.')),
       h('div', { class: 'card stack' }, h('h2', {}, 'Account and danger zone'),
         h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Signed in as ', hide(state.email)), h('button', { class: 'btn small', onclick: changePassword }, 'Change password')),
         h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Copy this brand\'s setup to another install (no people, no keys)'), h('a', { class: 'btn small', href: B('/export') }, 'Download')),

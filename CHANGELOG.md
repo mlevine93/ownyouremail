@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0 (2026-12-09)
+
+**Connected apps (Claude, ChatGPT and others)**
+- Own Your Email now has a connector at `<your address>/mcp`. Add it in Claude (Settings, then Connectors, then Add custom connector) or any app that takes MCP connectors.
+- The app signs in with OAuth: you sign in here and press Allow on a screen that lists what it can and cannot do. Its access covers the brands your login can see.
+- It can read brands, lists, segments, people, campaigns, automations and their results; write and edit draft campaigns (including a second subject line for a test); run the pre-send check; and send a test to your own address (20 an hour).
+- It can never approve, schedule or send a campaign, delete anything, or change settings. Every draft comes back with a link to review and approve it yourself.
+- Settings, under "Blocked and account", lists each connected app with when it was last used, and disconnects it at once.
+- Sign-in uses PKCE. Codes work once, access lasts an hour, and a refresh token seen twice ends that connection. A refresh cannot widen what was allowed.
+
 ## 0.12.0 (2026-12-09)
 
 **Subject line tests**

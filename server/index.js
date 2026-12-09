@@ -17,6 +17,7 @@ import { accountRoutes, canSeeBrand } from './accounts.js';
 import { tickBackup, lastBackupAt } from './backup.js';
 import { managedConfig } from './managed.js';
 import { shopifyRoutes, tickShopify } from './shopify.js';
+import { connectorRoutes } from './connector.js';
 import { hostedConfig, hostedRoutes, tickHosted, isSuspended, isHostedCustomer, canAddBrand, ownsBrand } from './hosted.js';
 
 // Sign-in problems are logged by a short fingerprint of the address, so the log holds no email addresses.
@@ -213,6 +214,8 @@ export function createApp(cfg, overrides = {}) {
   adminRoutes(router, app);
   shopifyRoutes(router, app, { sendHtml });
   hostedRoutes(router, app, { sendHtml });
+  // After the others: connected apps reach only routes that already exist, through the router.
+  connectorRoutes(router, app, { session, sendHtml, sameOrigin, version: VERSION });
 
   const webRoot = path.join(ROOT, 'web');
   const APP_CSP = "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; frame-src 'self' about:; object-src 'none'; base-uri 'none'; form-action 'self'";
