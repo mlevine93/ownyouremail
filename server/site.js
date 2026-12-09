@@ -5,6 +5,8 @@
 import { trackEvent } from './audience.js';
 import { brandSuspended } from './hosted.js';
 import { sha } from './crypto.js';
+import { themeOf } from './render.js';
+import { parse } from './db.js';
 
 export const VISITOR_PARAM = '_oye';
 export const SITE_EVENTS = ['Viewed Product', 'Active on Site'];
@@ -95,11 +97,82 @@ export function recordSiteEvent(app, brand, body) {
   return { ok: true, recorded: res.recorded };
 }
 
+// ---- pop-up sign-up form ----
+// The brand's newest form with the pop-up switched on. What the script needs to draw it, and nothing private: the
+// discount code is only ever sent back after a sign-up.
+export const POPUP_SHOW = ['delay', 'exit'];
+export function popupFor(app, brand) {
+  if (brandSuspended(app, brand.id)) return null;
+  const f = app.db.all('SELECT token, config FROM forms WHERE brand_id = ? ORDER BY id DESC', brand.id)
+    .map((r) => ({ token: r.token, c: parse(r.config, {}) })).find((r) => r.c.popup?.on);
+  if (!f) return null;
+  const c = f.c, p = c.popup, t = themeOf(brand);
+  const r = Math.min(Number(t.radius) || 0, 24);
+  // Built here from checked colors and fonts, so nothing a visitor sends can reach it.
+  // The overlay scrolls and the box centers with margin:auto, so on a short screen nothing is pushed out of reach.
+  const css = `:host{all:initial}*{box-sizing:border-box}.w{position:fixed;inset:0;z-index:2147483646;display:flex;overflow-y:auto;padding:16px;background:rgba(0,0,0,.45);font-family:${t.font};color:${t.text}}`
+    + `.b{position:relative;margin:auto;width:100%;max-width:420px;background:#fff;border:1px solid ${t.text};border-radius:${r}px;padding:28px 24px 22px}`
+    + `h2{margin:0 0 8px;font-size:24px;line-height:1.2;font-family:${t.heading_font}}p{margin:0 0 14px;font-size:15px;line-height:1.5}`
+    + `label{display:block;font-size:14px;font-weight:600;margin:0 0 4px}input{display:block;width:100%;font:inherit;font-size:16px;padding:10px 12px;margin:0 0 12px;border:1px solid ${t.muted};border-radius:${Math.min(r, 10)}px;color:${t.text};background:#fff}`
+    + `button.go{display:block;width:100%;font:inherit;font-weight:700;font-size:16px;padding:12px;border:0;border-radius:${Math.min(r, 12)}px;background:${t.primary};color:${t.button_text};cursor:pointer}button.go:disabled{opacity:.6}`
+    + `.x{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;background:none;font-size:24px;line-height:1;color:${t.muted};cursor:pointer}`
+    + `.small{font-size:12px;color:${t.muted};margin:12px 0 0}.err{color:#b42318}.code{display:block;font-size:22px;font-weight:800;letter-spacing:.06em;padding:10px;margin:0 0 12px;border:2px dashed ${t.text};border-radius:${Math.min(r, 10)}px;text-align:center;user-select:all}`
+    + `.t{position:fixed;left:16px;bottom:16px;z-index:2147483645;font-family:${t.font};font-weight:700;font-size:15px;padding:10px 16px;border:1px solid ${t.text};border-radius:${Math.min(r, 999)}px;background:${t.primary};color:${t.button_text};cursor:pointer}`
+    + `:focus-visible{outline:3px solid ${t.link};outline-offset:2px}`;
+  return {
+    token: f.token, headline: c.headline || `Get email from ${brand.name}`, text: c.text || '', button: c.button || 'Sign up',
+    ask_name: !!c.ask_name, consent: c.consent_text || `You will get email from ${brand.name}. Unsubscribe any time.`,
+    show: POPUP_SHOW.includes(p.show) ? p.show : 'delay', delay: p.delay ?? 8, again: p.again ?? 14, teaser: p.teaser || '', css,
+  };
+}
+
+// The pop-up part of the site script. Shown to nobody who came from one of the brand's emails (they are already on the
+// list), nobody who signed up here before, and nobody who closed it in the last few days. Built with the page's own
+// DOM methods in a closed-off shadow root, so the shop's styles cannot break it and no text is ever read as HTML.
+function popupScript(base, pop) {
+  if (!pop) return '';
+  return `
+(function(C,F){var S="oye_popup";
+function state(){try{if(localStorage.getItem("oye_visitor"))return "done";return localStorage.getItem(S);}catch(e){return null;}}
+function snoozed(){var c=Number(state())||0;return c&&Date.now()-c<C.again*864e5;}
+if(state()==="done")return;var again=snoozed();
+var host,root,box,teaser,last,done=false,busy=false;
+function el(t,a,txt){var e=document.createElement(t);for(var k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;return e;}
+function setup(){if(host)return;host=el("div",{});document.body.appendChild(host);root=host.attachShadow({mode:"closed"});root.appendChild(el("style",{},C.css));}
+function remember(v){try{localStorage.setItem(S,String(v));}catch(e){}}
+function close(){if(busy)return;if(box){box.remove();box=null;}if(state()==="done")done=true;if(!done){remember(Date.now());showTeaser();}if(last&&last.focus)last.focus();}
+function showTeaser(){if(!C.teaser||teaser||done)return;setup();teaser=el("button",{class:"t",type:"button"},C.teaser);teaser.onclick=function(){teaser.remove();teaser=null;open(true);};root.appendChild(teaser);}
+function open(asked){if(box)return;if(!asked&&(state()==="done"||snoozed()))return;if(state()==="done")return;setup();last=document.activeElement;if(teaser){teaser.remove();teaser=null;}
+box=el("div",{class:"w"});var b=el("div",{class:"b",role:"dialog","aria-modal":"true","aria-labelledby":"h"});box.appendChild(b);
+var x=el("button",{class:"x",type:"button","aria-label":"Close"},"\\u00d7");x.onclick=close;b.appendChild(x);
+b.appendChild(el("h2",{id:"h"},C.headline));if(C.text)b.appendChild(el("p",{},C.text));
+var f=el("form",{novalidate:""}),n;if(C.ask_name){f.appendChild(el("label",{for:"n"},"First name"));n=el("input",{id:"n",name:"first_name",autocomplete:"given-name"});f.appendChild(n);}
+f.appendChild(el("label",{for:"e"},"Email"));var em=el("input",{id:"e",name:"email",type:"email",autocomplete:"email",required:""});f.appendChild(em);
+var hp=el("input",{name:"website",tabindex:"-1",autocomplete:"off","aria-hidden":"true",style:"position:absolute;left:-9999px"});f.appendChild(hp);
+var err=el("p",{class:"err",role:"alert"});err.hidden=true;f.appendChild(err);var go=el("button",{class:"go",type:"submit"},C.button);f.appendChild(go);
+f.appendChild(el("p",{class:"small"},C.consent));b.appendChild(f);
+f.onsubmit=function(ev){ev.preventDefault();if(busy)return;busy=true;err.hidden=true;go.disabled=true;var d={email:em.value,website:hp.value};if(n)d.first_name=n.value;
+fetch(F,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||"Something went wrong. Please try again.");return j;});})
+.then(function(j){busy=false;done=true;remember("done");f.remove();var h=b.querySelector("h2");h.textContent=j.message;if(j.discount_code){b.appendChild(el("p",{},"Your code:"));b.appendChild(el("span",{class:"code"},j.discount_code));}
+var ok=el("button",{class:"go",type:"button"},"Keep shopping");ok.onclick=function(){box.remove();box=null;if(last&&last.focus)last.focus();};b.appendChild(ok);ok.focus();})
+.catch(function(e){busy=false;err.textContent=e.message;err.hidden=false;go.disabled=false;});};
+box.addEventListener("keydown",function(e){if(e.key==="Escape"){close();return;}
+if(e.key==="Tab"){var q=b.querySelectorAll("button:not([disabled]),input:not([tabindex='-1'])"),a=q[0],z=q[q.length-1],at=root.activeElement;
+if(e.shiftKey&&at===a){e.preventDefault();z.focus();}else if(!e.shiftKey&&at===z){e.preventDefault();a.focus();}}});box.addEventListener("click",function(e){if(e.target===box)close();});
+root.appendChild(box);(n||em).focus();}
+function start(){if(again){if(C.teaser)showTeaser();return;}var fired=false;function fire(){if(fired)return;fired=true;open();}
+var coarse=window.matchMedia&&matchMedia("(pointer:coarse)").matches;
+if(C.show==="exit"&&!coarse){document.addEventListener("mouseout",function(e){if(!e.relatedTarget&&e.clientY<=0)fire();});}
+else setTimeout(fire,Math.max(0,C.delay)*1000);}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
+})(${JSON.stringify(pop)},${JSON.stringify(`${base}/api/v1/forms/${pop.token}`)});`;
+}
+
 // The script the shop puts on every page. Plain JavaScript, no cookies: the code is kept in the browser's storage.
 // The code is taken out of the address bar before anything else, so it is never copied or shared with the page link.
-export function siteScript(base, publicKey) {
+export function siteScript(base, publicKey, popup = null) {
   const endpoint = `${base}/t/v/${publicKey}`;
-  return `/* Own Your Email: records product views for people who arrived from your emails. */
+  return `/* Own Your Email: records product views for people who arrived from your emails, and shows your sign-up pop-up. */
 (function(){var E=${JSON.stringify(endpoint)},P=${JSON.stringify(VISITOR_PARAM)},K="oye_visitor",v=null;
 try{var q=new URLSearchParams(location.search);v=q.get(P);
 if(v){q.delete(P);var s=q.toString();history.replaceState(history.state,"",location.pathname+(s?"?"+s:"")+location.hash);}}catch(e){}
@@ -114,6 +187,6 @@ var pq=new URLSearchParams(location.search);pq.delete(P);var ps=pq.toString(),pa
 if(pr||/product/i.test(meta("og:type"))){var vr=pr&&pr.variants&&pr.variants[0],price=vr&&vr.price!=null?vr.price/100:parseFloat(meta("product:price:amount")||meta("og:price:amount"));
 send("Viewed Product",{product_id:pr?String(pr.id):"",name:meta("og:title")||document.title,url:page,image:meta("og:image").replace(/^\\/\\//,"https://"),price:isNaN(price)?null:price});}
 else{var a=null;try{a=sessionStorage.getItem(K+"_a");sessionStorage.setItem(K+"_a","1");}catch(e){}
-if(!a)send("Active on Site",{url:page});}}catch(e){}})();
+if(!a)send("Active on Site",{url:page});}}catch(e){}})();${popupScript(base, popup)}
 `;
 }

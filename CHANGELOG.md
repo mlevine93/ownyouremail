@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 (2026-12-08)
+
+**Sign-up pop-up**
+- Any sign-up form can also show as a pop-up on the shop's own site, using the same site script as product views (Settings → Your website). It opens after a set number of seconds or when the visitor moves to leave (phones wait the seconds instead), and can leave a small tab in the corner after it is closed.
+- Nobody sees it who came from one of the brand's emails, who signed up before, or who closed it in the last 14 days (the owner can change the days). If more than one form has it on, the newest is used.
+- Optional thank-you code, such as a Shopify discount code. It is shown only after someone signs up, or on the page the confirm email opens when confirming is on. It is never in the page or the site script.
+- The pop-up keeps keyboard focus inside it, closes with Escape, and scrolls on short screens.
+
 ## 0.9.0 (2026-12-08)
 
 **Product views and browse reminders**

@@ -4,7 +4,7 @@ import { openDb } from '../server/db.js';
 import { createApp } from '../server/index.js';
 import { upsertProfile } from '../server/audience.js';
 import { tickFlows, cleanSteps } from '../server/flows.js';
-import { visitorCode, readVisitor, withVisitor, recordSiteEvent, siteScript, markScriptSeen } from '../server/site.js';
+import { visitorCode, readVisitor, withVisitor, recordSiteEvent, siteScript, markScriptSeen, popupFor } from '../server/site.js';
 import { RECIPES } from '../server/recipes.js';
 import { buildEmail, contextFor } from '../server/render.js';
 
@@ -221,4 +221,66 @@ test('site script and click redirect over HTTP', async (t) => {
 
 test('site script is valid JavaScript', () => {
   assert.doesNotThrow(() => new Function(siteScript('https://mail.example.test', 'pk')));
+});
+
+// ---- pop-up sign-up form ----
+const addForm = (s, config, token) => {
+  const list = s.app.db.get('SELECT id FROM lists WHERE brand_id = ?', s.brandId)?.id
+    || s.app.db.insert(`INSERT INTO lists(brand_id, name, created_at) VALUES(?, 'Newsletter', 0)`, s.brandId);
+  return s.app.db.insert('INSERT INTO forms(brand_id, list_id, name, config, token, created_at) VALUES(?,?,?,?,?,0)', s.brandId, list, token, JSON.stringify(config), token);
+};
+
+test('pop-up: the newest form with it on is used, and the thank-you code never reaches the page', () => {
+  const s = setup();
+  assert.equal(popupFor(s.app, s.brand()), null);
+  addForm(s, { headline: 'Old', popup: { on: true, show: 'exit' }, discount_code: 'SECRET10' }, 'f_old');
+  addForm(s, { headline: 'Off', popup: { on: false } }, 'f_off');
+  let pop = popupFor(s.app, s.brand());
+  assert.equal(pop.token, 'f_old');
+  assert.equal(pop.show, 'exit');
+  addForm(s, { headline: 'Get 10% off </script><b>', popup: { on: true, show: 'nonsense', delay: 5, teaser: 'Get 10%' }, discount_code: 'SECRET10' }, 'f_new');
+  pop = popupFor(s.app, s.brand());
+  assert.equal(pop.token, 'f_new');
+  assert.equal(pop.show, 'delay');
+  assert.equal(pop.delay, 5);
+  const js = siteScript('https://mail.example.test', 'pk_site', pop);
+  assert.doesNotThrow(() => new Function(js));
+  assert.ok(!js.includes('SECRET10'));
+  assert.match(js, /api\/v1\/forms\/f_new/);
+  // Text goes in as text: the headline is never written into the page as HTML.
+  assert.ok(!/innerHTML/.test(js));
+  // Without a pop-up the script is the same as before.
+  assert.ok(!siteScript('https://mail.example.test', 'pk_site', null).includes('oye_popup'));
+});
+
+test('pop-up: the thank-you code comes back only after a real sign-up', async (t) => {
+  const s = setup();
+  addForm(s, { popup: { on: true }, discount_code: 'WELCOME10', double_optin: false }, 'f_now');
+  addForm(s, { discount_code: 'LATER10', double_optin: true }, 'f_confirm');
+  const addr = await new Promise((res) => s.inst.server.listen(0, '127.0.0.1', () => res(s.inst.server.address())));
+  t.after(() => s.inst.server.close());
+  const base = `http://127.0.0.1:${addr.port}`;
+  const post = (token, body) => fetch(`${base}/api/v1/forms/${token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+  assert.equal((await post('f_now', { email: 'new@a.test' })).discount_code, 'WELCOME10');
+  // The hidden trap field is filled only by bots: they get the usual answer and no code.
+  assert.equal((await post('f_now', { email: 'bot@a.test', website: 'x' })).discount_code, undefined);
+  // With confirming on, the code waits for the confirm page.
+  const pending = await post('f_confirm', { email: 'slow@a.test' });
+  assert.equal(pending.discount_code, undefined);
+  assert.match(pending.message, /code is on the page/);
+  assert.equal((await post('f_confirm', { email: 'bot2@a.test', website: 'x' })).discount_code, undefined);
+  const p = s.app.db.get(`SELECT * FROM profiles WHERE email = 'slow@a.test'`);
+  const f = s.app.db.get(`SELECT id FROM forms WHERE token = 'f_confirm'`);
+  const done = await fetch(`${base}/c/${p.token}/${f.id}?s=${s.app.secrets.sign(`confirm|${p.id}|${f.id}`)}`, { method: 'POST' });
+  assert.match(await done.text(), /LATER10/);
+  // Someone already on the list still gets the email that leads to the code (after the one-an-hour limit).
+  const confirms = () => s.app.db.get(`SELECT COUNT(*) AS n FROM messages WHERE profile_id = ? AND kind = 'confirm'`, p.id).n;
+  const before = confirms();
+  s.advance(2 * HOUR);
+  await post('f_confirm', { email: 'slow@a.test' });
+  assert.equal(confirms(), before + 1);
+  // The site script carries the pop-up but not the code.
+  const js = await (await fetch(`${base}/s/pk_site.js`)).text();
+  assert.match(js, /f_now/);
+  assert.ok(!js.includes('WELCOME10'));
 });

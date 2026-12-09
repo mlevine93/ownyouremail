@@ -14,7 +14,7 @@ import { smsSettings, twilioSignatureOk, isStop, isStart, isHelp, normPhone, DEA
 import { esc, themeOf } from './render.js';
 import { backupLinkMatches, sendNewestBackup, markBackupLinkUsed } from './backup.js';
 import { onReport } from './breaker.js';
-import { siteScript, recordSiteEvent, withVisitor, markScriptSeen } from './site.js';
+import { siteScript, recordSiteEvent, withVisitor, markScriptSeen, popupFor } from './site.js';
 
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '86400' };
@@ -149,8 +149,9 @@ export function publicRoutes(r, app) {
     const brand = db.get('SELECT * FROM brands WHERE public_key = ?', key) || fail(404, 'Unknown script.');
     // Only a load from one of the shop's own pages (the browser names the page) counts as the script being installed.
     markScriptSeen(app, brand, req.headers.referer);
-    const js = siteScript(app.cfg.publicUrl, brand.public_key);
-    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*', 'Content-Length': Buffer.byteLength(js) });
+    const js = siteScript(app.cfg.publicUrl, brand.public_key, popupFor(app, brand));
+    // Five minutes, so a change to the pop-up reaches the shop's site soon after it is saved.
+    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*', 'Content-Length': Buffer.byteLength(js) });
     res.end(js);
     return null;
   }, { public: true, limit: [600, 60e3] });
@@ -196,7 +197,8 @@ export function publicRoutes(r, app) {
             { sms_consent: wantsTexts, sms_confirm: true, sms_source: `form: ${f.name}`, country: smsSettings(brand).country });
           if (wantsTexts) askSmsConfirm(app, brand, profile);
           // Already on this list: nothing to do. Subscribed but not on this list: they still confirm, or anyone could sign them up for it.
-          if (db.get('SELECT 1 AS x FROM list_members WHERE list_id = ? AND profile_id = ?', f.list_id, profile.id)) return;
+          // With a thank-you code, someone already on the list still gets the email: the page it opens shows the code.
+          if (!cfg.discount_code && db.get('SELECT 1 AS x FROM list_members WHERE list_id = ? AND profile_id = ?', f.list_id, profile.id)) return;
           if (['unsubscribed', 'bounced', 'complained'].includes(profile.status)) return; // they can use the link on the unsubscribe page
           if (db.get(`SELECT 1 AS x FROM messages WHERE profile_id = ? AND kind = 'confirm' AND channel = 'email' AND created_at > ?`, profile.id, app.now() - 3600e3)) return; // one confirmation email an hour at most
           const link = `${app.cfg.publicUrl}/c/${profile.token}/${f.id}?s=${confirmSig(profile.id, f.id)}`;
@@ -211,7 +213,7 @@ export function publicRoutes(r, app) {
         if (e.status === 400) { sendJson(res, 400, { error: e.message }, CORS); return null; }
         throw e;
       }
-      sendJson(res, 200, { ok: true, message: 'Almost done. Check your inbox and press the button in the email we just sent.' }, CORS);
+      sendJson(res, 200, { ok: true, message: 'Almost done. Check your inbox and press the button in the email we just sent.' + (cfg.discount_code ? ' Your code is on the page it opens.' : '') }, CORS);
       return null;
     }
     // The hidden "website" field is a trap for bots. Real people never fill it in.
@@ -236,7 +238,8 @@ export function publicRoutes(r, app) {
         throw e;
       }
     }
-    sendJson(res, 200, { ok: true, message: (cfg.success || 'You are on the list.') + (askedYes ? ' To get texts too, reply YES to the text we send you.' : '') }, CORS);
+    // The thank-you code is only ever sent here, after a sign-up, never in the form or the site script.
+    sendJson(res, 200, { ok: true, message: (cfg.success || 'You are on the list.') + (askedYes ? ' To get texts too, reply YES to the text we send you.' : ''), ...(cfg.discount_code && !body.website ? { discount_code: cfg.discount_code } : {}) }, CORS);
     return null;
   }, { public: true, limit: [12, 60e3] });
 
@@ -260,7 +263,8 @@ export function publicRoutes(r, app) {
       const { profile } = upsertProfile(app, t.brand.id, { email: t.p.email }, { consent: true, source: `form: ${t.f.name} (confirmed by email)` });
       addToList(app, t.brand.id, t.f.list_id, profile.id, { source: `form: ${t.f.name}` });
     });
-    sendHtml(res, 200, page(t.brand, 'Confirmed', `<h1>You are on the list</h1><p>${esc(parse(t.f.config, {}).success || 'Thanks for confirming.')}</p>`));
+    const fc = parse(t.f.config, {});
+    sendHtml(res, 200, page(t.brand, 'Confirmed', `<h1>You are on the list</h1><p>${esc(fc.success || 'Thanks for confirming.')}</p>${fc.discount_code ? `<p>Your code: <strong style="font-size:20px;letter-spacing:.06em">${esc(fc.discount_code)}</strong></p>` : ''}`));
     return null;
   }, { public: true, limit: [60, 60e3] });
 
@@ -350,7 +354,8 @@ const f=document.getElementById('f'),err=document.getElementById('err');
 f.addEventListener('submit',async e=>{e.preventDefault();err.style.display='none';const b=f.querySelector('button');b.disabled=true;
 try{const r=await fetch(${JSON.stringify(`/api/v1/forms/${f.token}`)},{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(f)))});
 const j=await r.json();if(!r.ok)throw new Error(j.error||'Something went wrong. Please try again.');
-const h=document.createElement('h1');h.textContent=j.message;h.tabIndex=-1;f.replaceWith(h);h.focus();}
+const h=document.createElement('h1');h.textContent=j.message;h.tabIndex=-1;f.replaceWith(h);
+if(j.discount_code){const p=document.createElement('p');p.append('Your code: ');const s=document.createElement('strong');s.textContent=j.discount_code;p.append(s);h.after(p);}h.focus();}
 catch(x){err.textContent=x.message;err.style.display='block';b.disabled=false;}});
 </script>`);
     sendHtml(res, 200, html, { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src https: data:" });

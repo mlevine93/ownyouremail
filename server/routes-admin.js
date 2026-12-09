@@ -16,6 +16,7 @@ import { SMS_PROVIDERS, smsSettings, smsSegments, renderSms, cleanSmsBody, normP
 import { smsUnsubscribe } from './audience.js';
 import { previewImport, importPeopleInChunks, importSuppressions, toCsv } from './csv.js';
 import { checkDomain } from './dns-check.js';
+import { POPUP_SHOW } from './site.js';
 import { lintCampaign, checkCampaignBeforeSend } from './linter.js';
 import { RECIPES } from './recipes.js';
 import { brandRevenue } from './revenue.js';
@@ -1032,6 +1033,15 @@ export function adminRoutes(r, app) {
   const cleanForm = (c = {}) => ({
     headline: str(c.headline, 120), text: str(c.text, 400), button: str(c.button, 40) || 'Sign up', success: str(c.success, 300) || 'You are on the list.',
     double_optin: c.double_optin !== false && c.double_optin !== 'false', ask_name: !!c.ask_name, consent_text: str(c.consent_text, 300), ask_phone: !!c.ask_phone, sms_consent_text: str(c.sms_consent_text, 400),
+    // Shown once someone has signed up (after they confirm, when confirming is on). Create the code itself in Shopify.
+    discount_code: str(c.discount_code, 40).trim(),
+    // A pop-up on the shop's own site, drawn by the site script. Only the newest form with it on is used.
+    popup: {
+      on: !!c.popup?.on, show: POPUP_SHOW.includes(c.popup?.show) ? c.popup.show : 'delay',
+      delay: Math.max(0, Math.min(120, Math.round(Number(c.popup?.delay ?? 8)) || 0)),
+      again: Math.max(1, Math.min(90, Math.round(Number(c.popup?.again ?? 14)) || 14)),
+      teaser: str(c.popup?.teaser, 40).trim(),
+    },
   });
   r.get(`${B}/forms`, ({ brand }) => ({ forms: db.all('SELECT f.*, l.name AS list_name FROM forms f JOIN lists l ON l.id = f.list_id WHERE f.brand_id = ? ORDER BY f.id DESC', brand.id).map(formOut) }));
   r.post(`${B}/forms`, ({ brand, body }) => {

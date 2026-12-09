@@ -155,6 +155,16 @@ export async function formsPage() {
   const edit = (f) => {
     const v = f ? { name: f.name, list_id: f.list_id, config: { ...f.config } } : { name: 'Sign-up form', list_id: lists[0]?.id, config: { headline: `Get email from ${state.brand.name}`, text: '', button: 'Sign up', success: 'You are on the list.', ask_name: false, consent_text: '', double_optin: true } };
     const c = v.config;
+    c.popup = { on: false, show: 'delay', delay: 8, again: 14, teaser: '', ...(c.popup || {}) };
+    const pp = c.popup;
+    const popupBox = h('div', { class: 'stack', style: { display: pp.on ? '' : 'none' } },
+      h('div', { class: 'grid cols-2' },
+        field('When it opens', select([['delay', 'After a few seconds'], ['exit', 'When they are about to leave']], pp.show, (x) => { pp.show = x; })),
+        field('Seconds to wait', input(String(pp.delay), (x) => { pp.delay = Number(x) || 0; }, { type: 'number', min: 0, max: 120 }), 'On phones, "about to leave" cannot be seen, so it waits this long instead.')),
+      h('div', { class: 'grid cols-2' },
+        field('Show again after closing', input(String(pp.again), (x) => { pp.again = Number(x) || 14; }, { type: 'number', min: 1, max: 90 }), 'Days. Someone who signs up never sees it again.'),
+        field('Small tab after closing (optional)', input(pp.teaser, (x) => { pp.teaser = x; }, { placeholder: 'Get 10% off' }), 'A button in the corner that opens it again.')),
+      h('p', { class: 'muted', style: { margin: 0, fontSize: '14px' } }, 'Needs the site script from Settings → Your website on your shop. People who arrived from one of your emails never see it. If more than one form has a pop-up, the newest one is used.'));
     const m = modal({
       title: f ? 'Edit form' : 'New sign-up form',
       body: h('div', { class: 'stack' },
@@ -164,7 +174,10 @@ export async function formsPage() {
         field('Small print', input(c.consent_text, (x) => { c.consent_text = x; }, { placeholder: `You will get email from ${state.brand.name}. Unsubscribe any time.` }), 'Says what they are agreeing to. This is your record of consent.'),
         check('Ask people to confirm by email first (recommended)', c.double_optin, (x) => { c.double_optin = x; }, 'They get one email with a button to press, and join the list only after pressing it. This keeps typos and fake sign-ups off your list. In test mode that email is written to the Outbox.'),
         check('Also ask for a first name', c.ask_name, (x) => { c.ask_name = x; }),
-        check('Also offer text messages', c.ask_phone, (x) => { c.ask_phone = x; }, 'Adds an optional mobile number and an unticked box people must tick to agree to marketing texts, with the standard wording US carriers expect.')),
+        check('Also offer text messages', c.ask_phone, (x) => { c.ask_phone = x; }, 'Adds an optional mobile number and an unticked box people must tick to agree to marketing texts, with the standard wording US carriers expect. The pop-up asks for email only.'),
+        field('Thank-you code (optional)', input(c.discount_code || '', (x) => { c.discount_code = x; }, { placeholder: 'WELCOME10' }), 'Shown once someone signs up, or after they confirm when confirming is on. Make the code in Shopify first (Discounts). Anyone who fills in the form sees it, including people already on your list.'),
+        check('Also show it as a pop-up on my site', pp.on, (x) => { pp.on = x; popupBox.style.display = x ? '' : 'none'; }),
+        popupBox),
       actions: [f ? h('button', { class: 'btn danger', onclick: act(async () => { if (await confirmBox('Delete this form?', 'The link and any embed of it will stop working.', { label: 'Delete', danger: true })) { await api('DELETE', B('/forms/' + f.id)); m.close(); rerender(); } }) }, 'Delete') : null,
         h('button', { class: 'btn', onclick: () => m.close() }, 'Cancel'),
         h('button', { class: 'btn primary', onclick: act(async () => { await api(f ? 'PATCH' : 'POST', B('/forms' + (f ? '/' + f.id : '')), v); m.close(); rerender(); }) }, 'Save')],
@@ -172,11 +185,11 @@ export async function formsPage() {
   };
   const embed = (f) => `<iframe src="${f.url}" title="Sign up" style="width:100%;max-width:480px;height:420px;border:0"></iframe>`;
   return h('div', { class: 'stack' },
-    pagehead('Sign-up forms', 'A hosted page you can link to or embed. Everyone who signs up gives consent and joins a list, which can start an automation.',
+    pagehead('Sign-up forms', 'A hosted page you can link to or embed, or a pop-up on your own site. Everyone who signs up gives consent and joins a list, which can start an automation.',
       h('button', { class: 'btn primary', disabled: !lists.length, onclick: () => edit(null) }, icon('plus'), 'New form')),
     state.meta.local ? h('div', { class: 'note warn' }, 'This copy of Own Your Email runs on your own computer, so these links only work for you until it is put online.') : null,
     forms.length ? h('div', { class: 'grid cols-2' }, forms.map((f) => h('div', { class: 'card stack' },
-      h('div', { class: 'row' }, h('h2', { class: 'grow' }, f.name), h('span', { class: 'pill' }, `Adds to ${f.list_name}`)),
+      h('div', { class: 'row' }, h('h2', { class: 'grow' }, f.name), f.config.popup?.on ? h('span', { class: 'pill' }, 'Pop-up on') : null, h('span', { class: 'pill' }, `Adds to ${f.list_name}`)),
       h('div', { class: 'row' }, h('a', { class: 'btn small', href: f.url, target: '_blank', rel: 'noopener' }, 'Open form'), h('button', { class: 'btn small', onclick: () => copy(f.url) }, icon('copy'), 'Copy link'),
         h('button', { class: 'btn small', onclick: () => copy(embed(f)) }, icon('copy'), 'Copy embed code'), h('button', { class: 'btn small', onclick: () => edit(f) }, 'Edit')),
       h('small', {}, 'Your own site can also post straight to it: ', h('code', {}, `POST ${f.url.replace('/f/', '/api/v1/forms/')}`), ' with JSON ', h('code', {}, '{ "email": "…" }')))))
