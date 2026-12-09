@@ -65,6 +65,9 @@ export function lintCampaign(app, brand, c) {
     let blocks = [];
     try { blocks = typeof c.blocks === 'string' ? JSON.parse(c.blocks || '[]') : c.blocks || []; } catch { /* checked by the editor */ }
     for (const b of Array.isArray(blocks) ? blocks : []) if (b?.type === 'signature') used.add(pickSignature(sigs, b.signature_id));
+    if ((Array.isArray(blocks) ? blocks : []).some((b) => b?.type === 'products' && b.source === 'cart')) {
+      warns.push({ code: 'cart_products', text: 'A products block set to "Items in their cart or order" only fills in inside an automation. In a campaign it is left out.' });
+    }
   }
   const source = [c.subject, c.preheader, body, ...[...used].filter(Boolean).map((x) => x.html)].join('\n');
 

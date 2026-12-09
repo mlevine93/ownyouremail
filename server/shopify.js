@@ -10,10 +10,14 @@ import { fail } from './http.js';
 import { parse } from './db.js';
 import { rand } from './crypto.js';
 import { upsertProfile, addToList, trackEvent, normEmail, validEmail, unsubscribe } from './audience.js';
+import { saveProduct, linesOf } from './products.js';
 
 export const API_VERSION = '2026-10';
-export const SCOPES = 'read_customers,read_orders';
+export const SCOPES = 'read_customers,read_orders,read_products';
 const TOPICS = ['CUSTOMERS_CREATE', 'CUSTOMERS_UPDATE', 'CUSTOMERS_EMAIL_MARKETING_CONSENT_UPDATE', 'ORDERS_CREATE', 'CHECKOUTS_CREATE', 'CHECKOUTS_UPDATE', 'APP_UNINSTALLED'];
+// Product updates need the products scope. A store connected before it was asked for keeps working without them.
+const PRODUCT_TOPICS = ['PRODUCTS_CREATE', 'PRODUCTS_UPDATE', 'PRODUCTS_DELETE'];
+export const hasProductScope = (scope) => String(scope || '').split(',').map((s) => s.trim()).some((s) => s === 'read_products' || s === 'write_products');
 const LIST_NAME = 'Shopify customers';
 const STATE_MS = 15 * 60e3;
 const PAGE = 100;
@@ -253,7 +257,7 @@ export function applyWebhook(app, brandId, topic, p) {
     trackEvent(app, brandId, prof.id, {
       name: 'Placed Order', value: money(p.total_price), ts: Number.isFinite(ts) ? ts : null, dedupe_key: 'shopify:order:' + String(p.id),
       props: { order_id: String(p.id), checkout_token: String(p.checkout_token || ''), order_number: String(p.name || p.order_number || ''), total: money(p.total_price), currency: String(p.currency || ''),
-        items: itemSummary(p.line_items), item_count: itemCount(p.line_items), source: 'shopify' },
+        items: itemSummary(p.line_items), item_count: itemCount(p.line_items), lines: linesOf(p.line_items), source: 'shopify' },
     });
     if (p.checkout_token) {
       const started = app.db.get(`SELECT profile_id, ts FROM events WHERE brand_id = ? AND dedupe_key = ?`, brandId, 'shopify:checkout:' + String(p.checkout_token));
@@ -309,7 +313,7 @@ export function applyWebhook(app, brandId, topic, p) {
     const shop = row(app, brandId)?.shop || '';
     const fallback = (u) => !!cartBase(shop) && (u === cartBase(shop) || String(u).startsWith(cartBase(shop) + '/'));
     const props = { checkout_url: String(p.abandoned_checkout_url || '') || cartLink(shop, p.line_items), total: money(p.total_price), currency: String(p.currency || ''),
-      items: itemSummary(p.line_items), item_count: itemCount(p.line_items), source: 'shopify', cart_at: Date.parse(p.updated_at) || 0 };
+      items: itemSummary(p.line_items), item_count: itemCount(p.line_items), lines: linesOf(p.line_items), source: 'shopify', cart_at: Date.parse(p.updated_at) || 0 };
     const res = trackEvent(app, brandId, prof.id, { name: 'Started Checkout', value: money(p.total_price), dedupe_key: key, props });
     if (res.recorded) return 'checkout';
     // Later updates fill in what the first one lacked (often the cart link) and keep the cart current. Reminders already
@@ -328,7 +332,7 @@ export function applyWebhook(app, brandId, topic, p) {
       // The cart itself (items, count, total and the stand-in link) follows the newest update that lists it, judged by
       // Shopify's own updated_at, so a late older delivery can't put back an old cart. An emptied cart counts too.
       if (Array.isArray(p.line_items) && props.cart_at >= (Number(have.cart_at) || 0)) {
-        out.items = props.items; out.item_count = props.item_count; out.cart_at = props.cart_at;
+        out.items = props.items; out.item_count = props.item_count; out.lines = props.lines; out.cart_at = props.cart_at;
         if (props.total != null) out.total = props.total;
         if (fallback(props.checkout_url) && (!cur || fallback(cur))) out.checkout_url = props.checkout_url;
       }
@@ -349,6 +353,18 @@ export function applyWebhook(app, brandId, topic, p) {
     if (!changed) return 'checkout seen';
     return 'checkout updated';
   }
+  if (topic === 'products/create' || topic === 'products/update' || topic === 'products/delete') {
+    if (topic === 'products/delete') { saveProduct(app, brandId, { product_id: p.id, deleted: true }); return 'product removed'; }
+    const shop = row(app, brandId)?.shop || '';
+    const prices = (Array.isArray(p.variants) ? p.variants : []).map((v) => Number(v?.price)).filter((n) => Number.isFinite(n) && n >= 0);
+    // Shown only while it is active and on the online store.
+    saveProduct(app, brandId, {
+      product_id: p.id, title: p.title, url: p.handle && shop ? `https://${shop}/products/${encodeURIComponent(p.handle)}` : '',
+      image: p.image?.src || p.images?.[0]?.src || '', price: prices.length ? Math.min(...prices) : null,
+      status: String(p.status || '').toLowerCase() === 'active' && p.published_at ? 'active' : 'hidden', source: 'shopify', shop_at: p.updated_at,
+    });
+    return 'product';
+  }
   if (topic === 'app/uninstalled') {
     saveConf(app, brandId, { ...conf(app, row(app, brandId)), access_token: '', refresh_token: '', access_expires_at: null, refresh_expires_at: null });
     setError(app, brandId, 'The app was removed from the Shopify store.', 'disconnected');
@@ -363,7 +379,8 @@ async function registerWebhooks(app, brand, pin) {
   const have = await gql(app, brand.id, `{ webhookSubscriptions(first: 100) { nodes { id topic uri } } }`, {}, pin);
   const existing = new Set((have?.webhookSubscriptions?.nodes || []).filter((n) => n.uri === want).map((n) => n.topic));
   const problems = [];
-  for (const topic of TOPICS) {
+  const topics = hasProductScope(conf(app, row(app, brand.id)).scope) ? [...TOPICS, ...PRODUCT_TOPICS] : TOPICS;
+  for (const topic of topics) {
     if (existing.has(topic)) continue;
     const d = await gql(app, brand.id, `mutation($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) {
       webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) { userErrors { field message } webhookSubscription { id } } }`,
@@ -419,6 +436,83 @@ export async function backfill(app, brandId) {
   } finally { app._shopifyBusy.delete(key); }
 }
 
+// The product catalog, for product blocks: every product, then how many of each sold in the last 30 days (from the
+// newest 2,000 orders at most). Needs the products scope. Run on connect and once a day; product updates keep it
+// current in between. Never starts anything: it only fills the products table.
+export async function syncProducts(app, brandId) {
+  const start = row(app, brandId);
+  if (!start || start.status !== 'connected' || !hasProductScope(conf(app, start).scope)) return;
+  app._shopifyBusy ||= new Set();
+  const key = busyKey(app, brandId) + ':products';
+  if (app._shopifyBusy.has(key)) return;
+  app._shopifyBusy.add(key);
+  const pin = { shop: start.shop, gen: conf(app, start).gen };
+  const mine = () => sameConnection(app, brandId, start.shop, pin.gen) && row(app, brandId)?.status === 'connected';
+  const began = app.now();
+  try {
+    let after = null;
+    let count = 0;
+    let complete = false;
+    const seen = new Set();
+    for (let page = 0; page < 200; page++) {
+      if (app.stopping || !mine()) return;
+      const d = await gql(app, brandId, `query($after: String) { products(first: 100, after: $after) {
+        nodes { id title handle status updatedAt onlineStoreUrl publishedAt featuredMedia { preview { image { url } } } priceRangeV2 { minVariantPrice { amount currencyCode } } }
+        pageInfo { hasNextPage endCursor } } }`, { after }, pin);
+      const conn = d?.products || {};
+      const kept = app.db.tx(() => {
+        if (!mine()) return false;
+        for (const n of conn.nodes || []) {
+          saveProduct(app, brandId, {
+            product_id: n.id, title: n.title, url: n.onlineStoreUrl || (n.handle ? `https://${start.shop}/products/${encodeURIComponent(n.handle)}` : ''),
+            image: n.featuredMedia?.preview?.image?.url || '', price: n.priceRangeV2?.minVariantPrice?.amount, currency: n.priceRangeV2?.minVariantPrice?.currencyCode,
+            status: n.status === 'ACTIVE' && (n.onlineStoreUrl || n.publishedAt) ? 'active' : 'hidden', source: 'shopify', shop_at: n.updatedAt,
+          });
+          seen.add(String(n.id).replace(/^gid:\/\/shopify\/Product\//, ''));
+          count++;
+        }
+        return true;
+      });
+      if (!kept) return;
+      after = conn.pageInfo?.endCursor;
+      if (!conn.pageInfo) throw new Error('Shopify sent an unreadable product list.');
+      if (conn.pageInfo.hasNextPage === false) { complete = true; break; }
+    }
+    // Sales in the last 30 days.
+    const since = new Date(app.now() - 30 * 86400e3).toISOString().slice(0, 10);
+    const sold = new Map();
+    after = null;
+    // shortcut: an order with over 100 lines counts only its first 100; raise if shops sell huge baskets.
+    for (let page = 0; page < 200; page++) {
+      if (app.stopping || !mine()) return;
+      const d = await gql(app, brandId, `query($after: String, $q: String) { orders(first: 10, after: $after, query: $q, sortKey: CREATED_AT, reverse: true) {
+        nodes { lineItems(first: 100) { nodes { quantity product { id } } } } pageInfo { hasNextPage endCursor } } }`, { after, q: `created_at:>=${since}` }, pin);
+      const conn = d?.orders || {};
+      for (const o of conn.nodes || []) for (const l of o.lineItems?.nodes || []) {
+        const id = String(l.product?.id || '').replace(/^gid:\/\/shopify\/Product\//, '');
+        if (id) sold.set(id, (sold.get(id) || 0) + (Number(l.quantity) || 0));
+      }
+      after = conn.pageInfo?.endCursor;
+      if (!conn.pageInfo?.hasNextPage) break;
+    }
+    app.db.tx(() => {
+      if (!mine()) return;
+      // A product Shopify no longer lists is gone, but only when the whole catalog was read (a capped read proves nothing).
+      // Hidden, not deleted: a later update or sync can show it again. Rows changed during this sync are left alone.
+      if (complete) for (const r of app.db.all(`SELECT product_id FROM products WHERE brand_id = ? AND source = 'shopify' AND status = 'active' AND updated_at < ?`, brandId, began)) {
+        if (!seen.has(r.product_id)) app.db.run(`UPDATE products SET status = 'hidden', updated_at = ? WHERE brand_id = ? AND product_id = ?`, app.now(), brandId, r.product_id);
+      }
+      app.db.run('UPDATE products SET sold_30d = 0 WHERE brand_id = ?', brandId);
+      for (const [id, n] of sold) app.db.run('UPDATE products SET sold_30d = ? WHERE brand_id = ? AND product_id = ?', n, brandId, id);
+      setSync(app, brandId, { products: count, products_at: app.now(), products_error: '' });
+    });
+    app._bestCache?.delete(brandId);
+  } catch (e) {
+    if (mine()) setSync(app, brandId, { products_error: String(e.message || e).slice(0, 300), products_tried_at: app.now() });
+    app.log('shopify products failed', brandId, e.message);
+  } finally { app._shopifyBusy.delete(key); }
+}
+
 // Subscribe to updates, then import. Until the subscriptions are confirmed (`hooks_ok`), the hourly check keeps trying,
 // so a restart or a refusal halfway through never leaves a store that looks connected but hears nothing.
 export async function finishConnect(app, brandId) {
@@ -443,6 +537,7 @@ export async function finishConnect(app, brandId) {
     return;
   } finally { app._shopifyBusy.delete(key); }
   if (mine()) await backfill(app, brandId);
+  if (mine()) await syncProducts(app, brandId);
 }
 
 function stateFor(app, brandId) {
@@ -461,6 +556,7 @@ export function shopifyOut(app, brand) {
       shop: r.shop, status: r.status, error: r.error, client_id: c.client_id || '', has_secret: !!c.client_secret,
       sync: parse(r.sync, {}), list_id: r.list_id, connected_at: r.connected_at, last_event_at: r.last_event_at,
       people: r.list_id ? app.db.get('SELECT COUNT(*) AS n FROM list_members WHERE list_id = ?', r.list_id).n : 0,
+      products_ok: hasProductScope(c.scope), products: app.db.get(`SELECT COUNT(*) AS n FROM products WHERE brand_id = ? AND status = 'active'`, brand.id).n,
     } : null,
   };
 }
@@ -477,6 +573,8 @@ export function tickShopify(app) {
     if (isBusy(app, r.brand_id)) continue;
     if (!sy.hooks_ok) finishConnect(app, r.brand_id).catch((e) => app.log('shopify setup failed', r.brand_id, e.message));
     else if (sy.running) backfill(app, r.brand_id);
+    // The catalog once a day (a failed try waits a day too, so a refusal is not repeated every hour).
+    else if (hasProductScope(c.scope) && app.now() - Math.max(Number(sy.products_at) || 0, Number(sy.products_tried_at) || 0) > 86400e3) syncProducts(app, r.brand_id);
   }
   app.db.run('DELETE FROM shopify_seen WHERE ts < ?', app.now() - 7 * 86400e3);
 }

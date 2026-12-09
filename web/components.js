@@ -59,6 +59,7 @@ const BLOCKS = {
   text: ['Text', () => ({ type: 'text', rich: '<p>Hi {{ first_name|default:"there" }},</p><p>Write your message here.</p>' })],
   button: ['Button', () => ({ type: 'button', label: 'Take a look', url: '{{ brand.website }}', align: 'left' })],
   image: ['Image', () => ({ type: 'image', src: '', alt: '', href: '', width: 536, align: 'center' })],
+  products: ['Products', () => ({ type: 'products', source: 'best', count: 4, label: 'Shop now' })],
   divider: ['Line', () => ({ type: 'divider' })],
   spacer: ['Space', () => ({ type: 'spacer', size: 24 })],
   signature: ['Signature', () => ({ type: 'signature', signature_id: 0, align: 'left' })],
@@ -350,6 +351,11 @@ export function emailEditor(content, opts = {}) {
         h('div', { class: 'row', style: { marginTop: '8px' } },
           field('Width in pixels', input(b.width || 536, (v) => set(b, 'width')(Math.max(40, Math.min(536, Number(v) || 536))), { type: 'number', min: 40, max: 536, class: 'inline', style: 'width:110px' }), '536 is the full width.'),
           field('Position', select(ALIGN, b.align || 'center', set(b, 'align'), { class: 'inline' })))]; }
+      case 'products': return [h('div', { class: 'grid cols-2' },
+        field('Show', select([['best', 'Best sellers (last 30 days)'], ['viewed', 'What they looked at'], ['cart', 'Items in their cart or order']], b.source || 'best', set(b, 'source'))),
+        field('How many', select([1, 2, 3, 4, 5, 6].map((n) => [n, String(n)]), b.count || 4, (v) => set(b, 'count')(Number(v))))),
+        field('Button text', input(b.label || '', set(b, 'label'), { placeholder: 'Shop now' })),
+        h('small', {}, 'Pictures, names and prices come from your Shopify products (Settings → Shopify). "What they looked at" needs the site script (Settings → Your website). "Items in their cart or order" works in automations that start from a checkout, an order or a product view. If there is nothing to show for someone, the block is left out of their email. The preview shows a few of your products, or made-up ones until yours arrive.')];
       case 'divider': return [colorPick(b, 'color', 'Line color', '#e5e7eb')];
       case 'spacer': return [field('Height in pixels', input(b.size, (v) => set(b, 'size')(Number(v) || 24), { type: 'number', min: 4, max: 120, class: 'inline', style: 'width:100px' }))];
       case 'signature': {

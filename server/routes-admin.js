@@ -17,6 +17,7 @@ import { smsUnsubscribe } from './audience.js';
 import { previewImport, importPeopleInChunks, importSuppressions, toCsv } from './csv.js';
 import { checkDomain } from './dns-check.js';
 import { POPUP_SHOW } from './site.js';
+import { productPicker, samplePicker } from './products.js';
 import { lintCampaign, checkCampaignBeforeSend } from './linter.js';
 import { RECIPES } from './recipes.js';
 import { brandRevenue } from './revenue.js';
@@ -518,7 +519,10 @@ export function adminRoutes(r, app) {
   // ---- content: preview, test, templates ----
   r.post(`${B}/render`, ({ brand, body }) => {
     const sample = body.profile_id ? own('profiles', body.profile_id, brand.id) : { email: 'sam@example.com', first_name: 'Sam', last_name: 'Sample', props: {} };
-    const ctx = contextFor(brand, sample, { unsubscribe_url: `${app.cfg.publicUrl}/u/sample`, event: body.sample_event && typeof body.sample_event === 'object' ? body.sample_event : {}, now: app.now() });
+    const event = body.sample_event && typeof body.sample_event === 'object' ? body.sample_event : {};
+    // Previewed as a real person, product blocks show what that person would get; otherwise sample products.
+    const products = body.profile_id ? productPicker(app, brand, sample.id, event) : samplePicker(app, brand);
+    const ctx = contextFor(brand, sample, { unsubscribe_url: `${app.cfg.publicUrl}/u/sample`, event, now: app.now(), products });
     return buildEmail(withSignatures(app, brand), cleanContent(body.content || {}), ctx, { marketing: body.marketing !== false });
   });
   // ---- included sending: the brand's own domain on the install's sending account ----

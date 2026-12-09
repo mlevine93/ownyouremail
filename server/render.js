@@ -193,8 +193,50 @@ function blockHtml(b, t) {
   }
 }
 
+// ---- product blocks ----
+// A products block is written in only after the personal details are merged, so nothing in a product's name or
+// address is ever read as a tag. \u0004P<n>\u0004 marks where block n goes.
+const PRODUCT_MARK = /\u0004P(\d+)\u0004/g;
+const PRODUCT_SOURCES = ['cart', 'viewed', 'best'];
+const money = (amount, currency) => {
+  if (amount == null || !Number.isFinite(Number(amount))) return '';
+  if (/^[A-Z]{3}$/.test(currency || '')) { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount); } catch {} }
+  return Number(amount).toFixed(2);
+};
+const webOnly = (u) => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '');
+function productsHtml(b, t, items) {
+  if (!items.length) return '';
+  const cols = items.length === 1 ? 1 : 2;
+  const w = cols === 1 ? 300 : 252;
+  const label = esc(b.label || 'Shop now');
+  const cell = (i) => {
+    const url = esc(webOnly(i.url) || '#');
+    const pic = /^https:\/\//i.test(i.image || '') ? `<a href="${url}"><img src="${esc(i.image)}" alt="${esc(i.title)}" width="${w}" style="display:block;width:100%;max-width:${w}px;height:auto;border:0;margin:0 auto 10px;border-radius:${Math.min(t.radius, 12)}px;"></a>` : '';
+    const cost = money(i.price, i.currency);
+    const line = [i.quantity > 1 ? `${i.quantity} ×` : '', cost].filter(Boolean).join(' ');
+    return `<td width="${cols === 1 ? '100%' : '50%'}" valign="top" style="padding:0 8px 18px;text-align:center;font-family:${t.font};">${pic}`
+      + `<div style="font-size:15px;font-weight:bold;line-height:1.35;margin:0 0 4px;"><a href="${url}" style="color:${t.text};text-decoration:none;">${esc(i.title)}</a></div>`
+      + (line ? `<div style="font-size:14px;color:${t.muted};margin:0 0 10px;">${esc(line)}</div>` : '')
+      + `<a href="${url}" style="display:inline-block;padding:9px 18px;background:${t.primary};color:${t.button_text};border-radius:${Math.min(t.radius, 24)}px;font-size:14px;font-weight:bold;text-decoration:none;">${label}</a></td>`;
+  };
+  const rows = [];
+  for (let k = 0; k < items.length; k += cols) {
+    const pair = items.slice(k, k + cols).map(cell);
+    if (pair.length < cols) pair.push('<td width="50%" style="padding:0 8px 18px;">&nbsp;</td>');
+    rows.push(`<tr>${pair.join('')}</tr>`);
+  }
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 8px;">${rows.join('')}</table>`;
+}
+const productsText = (b, items) => items.map((i) => `<p>${esc([i.quantity > 1 ? `${i.quantity} × ${i.title}` : i.title, money(i.price, i.currency)].filter(Boolean).join(', '))}: <a href="${esc(webOnly(i.url) || '#')}">\u0003</a>\u0003</p>`).join('');
+// Kept under a symbol, so no {{ tag }} can reach the picker.
+export const PRODUCTS = Symbol('products');
+const productItems = (b, ctx) => {
+  const pick = typeof ctx[PRODUCTS] === 'function' ? ctx[PRODUCTS] : null;
+  return pick && PRODUCT_SOURCES.includes(b.source) ? pick(b.source, b.count) : [];
+};
+
 // Normalise blocks before they are stored. Rich text is cleaned here as well as on every render.
-const BLOCK_KEYS = ['type', 'text', 'rich', 'align', 'size', 'label', 'url', 'src', 'alt', 'href', 'width', 'html', 'signature_id', 'color', 'text_color'];
+const BLOCK_KEYS = ['type', 'text', 'rich', 'align', 'size', 'label', 'url', 'src', 'alt', 'href', 'width', 'html', 'signature_id', 'color', 'text_color', 'source', 'count'];
 export function cleanBlocks(blocks) {
   if (!Array.isArray(blocks)) return [];
   return blocks.slice(0, MAX_BLOCKS).filter((b) => b && typeof b === 'object').map((b) => {
@@ -203,6 +245,10 @@ export function cleanBlocks(blocks) {
     if (out.rich != null) out.rich = cleanRichHtml(out.rich);
     if (out.signature_id != null) out.signature_id = Number(out.signature_id) || 0;
     for (const k of ['color', 'text_color']) if (out[k] != null && !/^#[0-9a-f]{3,8}$/i.test(out[k])) delete out[k];
+    if (out.type === 'products') {
+      out.source = PRODUCT_SOURCES.includes(out.source) ? out.source : 'best';
+      out.count = Math.max(1, Math.min(6, Math.round(Number(out.count) || 3)));
+    } else { delete out.source; delete out.count; }
     return out;
   });
 }
@@ -379,7 +425,12 @@ export function buildEmail(brand, content, ctx, { marketing = true } = {}) {
     const logo = brand.logo_url
       ? `<tr><td style="padding:28px 32px 4px;text-align:${t.header_align};"><img src="${esc(safeUrl(brand.logo_url))}" alt="${esc(brand.name)}" width="${t.logo_width}" style="display:inline-block;max-width:100%;height:auto;border:0;"></td></tr>`
       : '';
-    const body = applySignatureTags(blocks.map((b) => blockHtml(b, t)).join('\n'), t);
+    // A stray \u0004 in any block is dropped, so only a real products block can mark a spot.
+    const mark = (b, i, fn) => (b?.type === 'products' ? `\u0004P${i}\u0004` : fn(b, t).replace(/\u0004/g, ''));
+    // The button text is the author's, so its tags are filled in (then escaped); product names never are.
+    const fillProducts = (s, fn) => s.replace(PRODUCT_MARK, (m, i) => (blocks[i]?.type === 'products'
+      ? fn({ ...blocks[i], label: renderTags(blocks[i].label || 'Shop now', ctx, { escape: false }) }, productItems(blocks[i], ctx)) : ''));
+    const body = applySignatureTags(blocks.map((b, i) => mark(b, i, blockHtml)).join('\n'), t);
     html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(subject)}</title></head>
 <body style="margin:0;padding:0;background:${t.bg};">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${esc(preheader)}</div>
@@ -391,13 +442,13 @@ ${body}
 ${footerHtml(brand, t, marketing)}
 </td></tr></table>
 </body></html>`;
-    html = renderTags(html, ctx);
+    html = fillProducts(renderTags(html, ctx), (b, items) => productsHtml(b, t, items));
     // A picture whose address comes from a personal detail ({{ event.image }}) and is empty for this person is left out,
     // rather than showing a broken picture.
     html = html.replace(/<div style="margin:4px 0 20px;[^"]*">(?:<a [^>]*>)?<img src="(?:https:\/\/)?"[^>]*>(?:<\/a>)?<\/div>/g, '');
     const foot = [brand.name, brand.postal_address, marketing ? `Unsubscribe: ${ctx.unsubscribe_url || ''}` : ''].filter(Boolean).join('\n');
     html = neuterLinks(html);
-    text = blocksText(neuterLinks(renderTags(applySignatureTags(blocks.map((b) => blockTextHtml(b, t)).join('\n\n'), t), ctx))) + '\n\n--\n' + foot;
+    text = blocksText(neuterLinks(fillProducts(renderTags(applySignatureTags(blocks.map((b, i) => mark(b, i, blockTextHtml)).join('\n\n'), t), ctx), productsText))) + '\n\n--\n' + foot;
   }
   return { subject, html, text };
 }
@@ -425,7 +476,7 @@ export function contextFor(brand, profile, extra = {}) {
   return {
     email: profile.email, first_name: profile.first_name || '', last_name: profile.last_name || '',
     full_name: [profile.first_name, profile.last_name].filter(Boolean).join(' '),
-    props, event: extra.event || {},
+    props, event: extra.event || {}, [PRODUCTS]: extra.products || null,
     brand: { name: brand.name, website: brand.website, address: brand.postal_address, full_address: brand.postal_address, from_name: brand.from_name },
     unsubscribe_url: extra.unsubscribe_url || '#',
     today: new Date(extra.now || Date.now()).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),

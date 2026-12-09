@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0 (2026-12-09)
+
+**Product blocks**
+- New "Products" block for emails: a row of up to 6 products, each with its picture, name, price and a button. Pick what it shows: best sellers from the last 30 days, what that person looked at, or the items in their cart or order.
+- Products come from Shopify. Own Your Email now asks for read-only access to products (`read_products`). A store connected before this version keeps working; Settings → Shopify shows how to allow products (add the scope in the Shopify app, then press "Allow products").
+- The catalog comes in on connect and once a day, and product changes arrive as they happen. Best sellers count units sold in the store's last 30 days of orders (the newest 2,000 at most). A shop without Shopify products gets best sellers from orders recorded here with their items.
+- Cart and order reminders show the cart's own items, quantities and prices, with the link back to that cart. "What they looked at" uses that person's own product views from the site script, newest first.
+- A block with nothing to show for someone is left out of their email. A product's name is never read as a merge tag. The pre-send check warns that a cart block is left out of campaigns.
+- Orders and checkouts from Shopify now keep their items (up to 10) on the event.
+
 ## 0.10.0 (2026-12-08)
 
 **Sign-up pop-up**

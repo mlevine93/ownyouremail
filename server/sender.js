@@ -11,6 +11,7 @@ import { sendResend } from './providers/resend.js';
 import { sendSmtp } from './providers/smtp.js';
 import { managedBlock, managedSendConfig } from './managed.js';
 import { brandPaused, onReport, checkCampaign } from './breaker.js';
+import { productPicker, samplePicker } from './products.js';
 
 export const PROVIDERS = {
   resend: { label: 'Resend', fields: ['api_key'], secret: ['api_key'], send: sendResend },
@@ -98,7 +99,8 @@ export function prepare(app, msg) {
   if (!String(src.content.subject || '').trim()) return { action: 'fail', reason: 'email has no subject line' };
 
   const unsubscribe_url = `${base}/u/${profile.token}?m=${msg.token}`;
-  const ctx = contextFor(brand, profile, { event: parse(src.run?.context, {}).event, unsubscribe_url, now: app.now() });
+  const event = parse(src.run?.context, {}).event;
+  const ctx = contextFor(brand, profile, { event, unsubscribe_url, now: app.now(), products: productPicker(app, brand, profile.id, event) });
   const built = buildEmail(withSignatures(app, brand), src.content, ctx, { marketing: src.marketing });
   const html = applyTracking(built.html, { base, token: msg.token, sign: app.secrets.sign, opens: !!brand.track_opens, clicks: !!brand.track_clicks });
   const headers = src.marketing
@@ -514,7 +516,7 @@ export async function sendTestSms(app, brand, body, to, { marketing = true } = {
 export async function sendTest(app, brand, content, to, sampleProfile) {
   if (app.cfg.holdSending) throw Object.assign(new Error(HELD), { status: 409 });
   const profile = sampleProfile || { email: to, first_name: 'Sam', last_name: 'Sample', props: {} };
-  const ctx = contextFor(brand, profile, { unsubscribe_url: `${app.cfg.publicUrl}/u/sample`, event: content.sample_event || {}, now: app.now() });
+  const ctx = contextFor(brand, profile, { unsubscribe_url: `${app.cfg.publicUrl}/u/sample`, event: content.sample_event || {}, now: app.now(), products: samplePicker(app, brand) });
   const built = buildEmail(withSignatures(app, brand), content, ctx, { marketing: content.marketing !== false });
   // The test carries the email's own From name and reply-to, kept on the message so a retry uses them too.
   const id = enqueue(app, { brand_id: brand.id, kind: 'test', to_email: to, subject: '[Test] ' + built.subject, html: built.html, text: built.text, from_name: content.from_name || '', reply_to: content.reply_to || '' });

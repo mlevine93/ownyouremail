@@ -17,7 +17,7 @@ const SECRET = 'shpss_test_secret_value';
 async function fakeShopify() {
   const s = { access: '', refresh: '', grants: [], subs: [], gqlCalls: 0, customers: [], refreshes: 0 };
   let n = 0;
-  const issue = () => { n++; s.access = 'shpat_' + n; s.refresh = 'shprt_' + n; return { access_token: s.access, scope: 'read_customers,read_orders', expires_in: 3600, refresh_token: s.refresh, refresh_token_expires_in: 7776000 }; };
+  const issue = () => { n++; s.access = 'shpat_' + n; s.refresh = 'shprt_' + n; return { access_token: s.access, scope: s.scope || 'read_customers,read_orders', expires_in: 3600, refresh_token: s.refresh, refresh_token_expires_in: 7776000 }; };
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => { raw += c; });
@@ -38,6 +38,16 @@ async function fakeShopify() {
         if (query.includes('webhookSubscriptionCreate') && s.failCreate) return send(200, { data: { webhookSubscriptionCreate: { userErrors: [{ field: ['topic'], message: 'Access denied' }], webhookSubscription: null } } });
         if (query.includes('webhookSubscriptionCreate')) { s.subs.push({ topic: variables.topic, uri: variables.sub.uri }); return send(200, { data: { webhookSubscriptionCreate: { userErrors: [], webhookSubscription: { id: 'gid://x/' + s.subs.length } } } }); }
         if (query.includes('webhookSubscriptions(')) return send(200, { data: { webhookSubscriptions: { nodes: s.subs.map((x, i) => ({ id: 'gid://x/' + i, ...x })) } } });
+        if (query.includes('products(')) {
+          const start = variables.after ? Number(variables.after) : 0;
+          const nodes = (s.products || []).slice(start, start + 2);
+          const end = start + nodes.length;
+          return send(200, { data: { products: { nodes, pageInfo: { hasNextPage: end < (s.products || []).length, endCursor: String(end) } } } });
+        }
+        if (query.includes('orders(')) {
+          s.orderQuery = variables.q;
+          return send(200, { data: { orders: { nodes: s.orders || [], pageInfo: { hasNextPage: false, endCursor: null } } } });
+        }
         if (query.includes('customers(')) {
           const start = variables.after ? Number(variables.after) : 0;
           if (s.failAt != null && start === s.failAt) { s.failAt = null; return send(500, { errors: 'Internal error' }); }
@@ -126,7 +136,7 @@ test('connecting: tokens are asked for as expiring, updates are subscribed, cust
     const u = new URL(saved.body.authorize_url);
     assert.equal(u.host, SHOP);
     assert.equal(u.searchParams.get('redirect_uri'), 'https://mail.example.test/shopify/callback');
-    assert.equal(u.searchParams.get('scope'), 'read_customers,read_orders');
+    assert.equal(u.searchParams.get('scope'), 'read_customers,read_orders,read_products');
     assert.equal(res.status, 302);
     assert.match(res.headers.get('location'), /#\/b\/\d+\/settings\/shopify$/);
     assert.equal(t.fake.grants[0].expiring, '1');
@@ -216,7 +226,8 @@ test('checkouts and orders become events: the abandoned checkout reminder starts
     await t.hook('checkouts/update', checkout, { id: 'w2' });
     const ev = t.app.db.all(`SELECT * FROM events WHERE name = 'Started Checkout'`);
     assert.equal(ev.length, 1);
-    assert.deepEqual(JSON.parse(ev[0].props), { checkout_url: checkout.abandoned_checkout_url, total: 42, currency: 'USD', items: '2 x Fig candle, Wick trimmer', item_count: 3, source: 'shopify', cart_at: 0 });
+    assert.deepEqual(JSON.parse(ev[0].props), { checkout_url: checkout.abandoned_checkout_url, total: 42, currency: 'USD', items: '2 x Fig candle, Wick trimmer', item_count: 3,
+      lines: [{ product_id: '', variant_id: '', title: 'Fig candle', quantity: 2, price: null }, { product_id: '', variant_id: '', title: 'Wick trimmer', quantity: 1, price: null }], source: 'shopify', cart_at: 0 });
     const p = t.app.db.get(`SELECT * FROM profiles WHERE email = 'buyer@example.com'`);
     assert.equal(p.status, 'subscribed');
     assert.equal(p.first_name, 'Bea');
@@ -458,5 +469,58 @@ test('updates keep being recorded while the connection waits to be renewed', asy
     t.app.db.run(`UPDATE shopify_stores SET status = 'error'`);
     await t.hook('orders/create', { id: 77, email: 'during@example.com', total_price: '5' });
     assert.equal(t.app.db.get(`SELECT COUNT(*) AS n FROM events WHERE name = 'Placed Order'`).n, 1);
+  } finally { await t.close(); }
+});
+
+// ---- products ----
+const product = (i, over = {}) => ({ id: `gid://shopify/Product/${i}`, title: 'Candle ' + i, handle: 'candle-' + i, status: 'ACTIVE', onlineStoreUrl: `https://candle.test/products/candle-${i}`, publishedAt: '2026-01-01T00:00:00Z',
+  featuredMedia: { preview: { image: { url: `https://cdn.shopify.test/c${i}.jpg` } } }, priceRangeV2: { minVariantPrice: { amount: String(10 + i), currencyCode: 'USD' } }, ...over });
+
+test('products: a store with the products scope brings in its catalog and last month\'s best sellers', async () => {
+  const t = await setup();
+  try {
+    t.fake.scope = 'read_customers,read_orders,read_products';
+    t.fake.products = [product(1), product(2), product(3, { status: 'DRAFT' })];
+    t.fake.orders = [{ lineItems: { nodes: [{ quantity: 1, product: { id: 'gid://shopify/Product/1' } }, { quantity: 3, product: { id: 'gid://shopify/Product/2' } }] } }];
+    await t.connect();
+    await t.waitFor(() => JSON.parse(t.app.db.get('SELECT sync FROM shopify_stores').sync).products_at);
+    // Product updates are subscribed too.
+    assert.equal(t.fake.subs.length, 10);
+    const rows = t.app.db.all('SELECT * FROM products ORDER BY product_id');
+    assert.deepEqual(rows.map((r) => [r.product_id, r.status, r.sold_30d]), [['1', 'active', 1], ['2', 'active', 3], ['3', 'hidden', 0]]);
+    assert.equal(rows[0].image, 'https://cdn.shopify.test/c1.jpg');
+    assert.equal(rows[0].currency, 'USD');
+    assert.match(t.fake.orderQuery, /^created_at:>=2026-11-04$/);
+    // Live updates: a change, then a delete.
+    await t.hook('products/update', { id: 2, title: 'Big candle', handle: 'big-candle', status: 'active', published_at: '2026-01-01', updated_at: '2026-12-04T15:00:00Z', image: { src: 'https://cdn.shopify.test/big.jpg' }, variants: [{ price: '30.00' }, { price: '25.00' }] });
+    const big = t.app.db.get(`SELECT * FROM products WHERE product_id = '2'`);
+    assert.equal(big.title, 'Big candle'); assert.equal(big.price, 25); assert.equal(big.image, 'https://cdn.shopify.test/big.jpg'); assert.equal(big.currency, 'USD');
+    // An update that arrives late (older than what is stored) changes nothing.
+    await t.hook('products/update', { id: 2, title: 'Old name', handle: 'big-candle', status: 'draft', updated_at: '2020-01-01T00:00:00Z', variants: [{ price: '1.00' }] });
+    assert.equal(t.app.db.get(`SELECT title FROM products WHERE product_id = '2'`).title, 'Big candle');
+    await t.hook('products/delete', { id: 1 });
+    assert.equal(t.app.db.get(`SELECT status FROM products WHERE product_id = '1'`).status, 'deleted');
+    // A late update cannot bring a deleted product back.
+    await t.hook('products/update', { id: 1, title: 'Back', handle: 'c1', status: 'active', published_at: '2026-01-01', updated_at: '2030-01-01T00:00:00Z' });
+    assert.equal(t.app.db.get(`SELECT status FROM products WHERE product_id = '1'`).status, 'deleted');
+    const out = (await t.call('GET', `${t.B}/shopify`)).body.store;
+    assert.equal(out.products_ok, true);
+    assert.equal(out.products, 1);
+  } finally { await t.close(); }
+});
+
+test('products: a store connected without the products scope keeps working and is asked to allow it', async () => {
+  const t = await setup();
+  try {
+    await t.connect();
+    await t.waitFor(() => JSON.parse(t.app.db.get('SELECT sync FROM shopify_stores').sync).finished_at);
+    assert.equal(t.fake.subs.length, 7);
+    assert.ok(!t.fake.subs.some((s) => s.topic.startsWith('PRODUCTS')));
+    assert.equal(t.app.db.get('SELECT COUNT(*) AS n FROM products').n, 0);
+    assert.equal((await t.call('GET', `${t.B}/shopify`)).body.store.products_ok, false);
+    // Orders keep their lines for product blocks.
+    await t.hook('orders/create', { id: 91, email: 'lines@example.com', total_price: '30', line_items: [{ product_id: 2, variant_id: 20, title: 'Candle 2', quantity: 2, price: '15.00' }] });
+    const ev = JSON.parse(t.app.db.get(`SELECT props FROM events WHERE name = 'Placed Order'`).props);
+    assert.deepEqual(ev.lines, [{ product_id: '2', variant_id: '20', title: 'Candle 2', quantity: 2, price: 15 }]);
   } finally { await t.close(); }
 });

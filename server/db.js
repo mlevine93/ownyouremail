@@ -240,6 +240,13 @@ export const MIGRATIONS = [
   `
   CREATE TABLE IF NOT EXISTS site_seen(brand_id INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE, host TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(brand_id, host));
   `,
+  // The shop's products, for product blocks in emails: from Shopify (with the products scope) and from product views.
+  `
+  CREATE TABLE IF NOT EXISTS products(brand_id INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE, product_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', image TEXT NOT NULL DEFAULT '', price REAL, currency TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active', source TEXT NOT NULL DEFAULT '', sold_30d INTEGER NOT NULL DEFAULT 0, shop_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+    PRIMARY KEY(brand_id, product_id));
+  `,
 ];
 
 export function openDb(file = ':memory:') {
