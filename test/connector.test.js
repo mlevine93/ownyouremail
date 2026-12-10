@@ -2,10 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/index.js';
 import { upsertProfile } from '../server/audience.js';
 import { okRedirect } from '../server/connector.js';
+import { originOk, responseMode } from '../server/mcp.js';
 
 async function setup() {
   let clock = Date.UTC(2026, 0, 1, 15);
@@ -101,7 +105,7 @@ test('connector: discovery, sign-in with PKCE, tools, refresh, disconnect', asyn
     assert.equal(init.body.result.protocolVersion, '2025-06-18');
     assert.equal((await call('notifications/initialized', {}, null)).status, 202);
     const names = (await call('tools/list')).body.result.tools.map((x) => x.name);
-    assert.ok(names.includes('draft_campaign') && !names.some((n) => /approve|send_campaign|delete/.test(n)));
+    assert.ok(names.includes('draft_campaign') && names.includes('add_subscriber') && !names.some((n) => /approve|send_campaign|delete/.test(n)));
 
     const brands = (await tool(call, 'list_brands', {})).structuredContent.brands;
     assert.deepEqual(brands.map((b) => b.name), ['Acme', 'Other'], 'the owner sees every brand');
@@ -125,6 +129,7 @@ test('connector: discovery, sign-in with PKCE, tools, refresh, disconnect', asyn
     const ro = await tokens(t, await connect(t, 'read'));
     const roCall = rpc(t, ro.body.access_token);
     assert.equal((await tool(roCall, 'draft_campaign', { brand_id: t.brandId, subject: 'x', blocks: [] })).isError, true);
+    assert.equal((await tool(roCall, 'add_subscriber', { brand_id: t.brandId, email: 'new@x.test', consent: true })).isError, true);
     assert.equal((await tool(roCall, 'list_campaigns', { brand_id: t.brandId })).structuredContent.campaigns.length, 1);
 
     // A draft-only connection cannot read.
@@ -172,6 +177,15 @@ test('connector: a member\'s token reaches only that member\'s brands', async ()
     const brands = (await tool(call, 'list_brands', {})).structuredContent.brands;
     assert.deepEqual(brands.map((b) => b.name), ['Other']);
     assert.equal((await tool(call, 'list_campaigns', { brand_id: t.brandId })).isError, true);
+    // A key made while signed in as this member is limited the same way. It cannot add a person to the other brand.
+    const key = await t.web('POST', '/api/admin/connector-keys', { name: 'Member key' });
+    assert.match(key.body.key, /^oyek_/);
+    const keyCall = rpc(t, key.body.key);
+    assert.deepEqual((await tool(keyCall, 'list_brands', {})).structuredContent.brands.map((b) => b.name), ['Other']);
+    assert.equal((await tool(keyCall, 'add_subscriber', { brand_id: t.brandId, email: 'sneak@x.test', consent: true })).isError, true);
+    const added = (await tool(keyCall, 'add_subscriber', { brand_id: t.hidden, email: 'friend@x.test', consent: true })).structuredContent;
+    assert.equal(added.status, 'subscribed');
+    assert.equal(t.app.db.get('SELECT brand_id FROM profiles WHERE email = ?', 'friend@x.test').brand_id, t.hidden);
   } finally { await t.inst.stop(); }
 });
 
@@ -198,11 +212,11 @@ test('connector: sending only with the person\'s tick, 30 minutes out, with a ca
     const call = rpc(t, tk.body.access_token);
 
     // The audience it was told about must still be the audience.
-    const moved = await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id, expected_recipients: 4 });
+    const moved = await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id, confirm: true, expected_recipients: 4 });
     assert.equal(moved.isError, true); assert.match(moved.content[0].text, /audience changed/);
     // Asked for now: it still waits 30 minutes, and the login is emailed a cancel link.
     const before = t.app.now();
-    const s = (await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id, expected_recipients: 5, send_at: new Date(before).toISOString() })).structuredContent;
+    const s = (await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id, confirm: true, expected_recipients: 5, send_at: new Date(before).toISOString() })).structuredContent;
     assert.equal(s.status, 'scheduled'); assert.equal(s.recipients, 5);
     const row = t.app.db.get('SELECT status, scheduled_at FROM campaigns WHERE id = ?', d.campaign_id);
     assert.equal(row.status, 'scheduled'); assert.equal(row.scheduled_at, before + 30 * 60e3);
@@ -214,13 +228,133 @@ test('connector: sending only with the person\'s tick, 30 minutes out, with a ca
     await tool(call, 'cancel_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id });
     assert.equal(t.app.db.get('SELECT status FROM campaigns WHERE id = ?', d.campaign_id).status, 'draft');
     const later = before + 5 * 3600e3;
-    await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id, expected_recipients: 5, send_at: new Date(later).toISOString() });
+    await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id, confirm: true, expected_recipients: 5, send_at: new Date(later).toISOString() });
     assert.equal(t.app.db.get('SELECT scheduled_at FROM campaigns WHERE id = ?', d.campaign_id).scheduled_at, later);
     // The pre-send rules still apply: placeholder text cannot be scheduled.
     const bad = (await tool(call, 'draft_campaign', { brand_id: t.brandId, subject: 'Hi', blocks: [{ type: 'text', text: 'Hello. [Write your news here]' }] })).structuredContent;
-    assert.equal((await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: bad.campaign_id, expected_recipients: 5 })).isError, true);
+    const unconfirmed = await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: bad.campaign_id, expected_recipients: 5 });
+    assert.equal(unconfirmed.isError, true); assert.match(unconfirmed.content[0].text, /Missing: confirm/);
+    assert.equal(t.app.db.get('SELECT status FROM campaigns WHERE id = ?', bad.campaign_id).status, 'draft');
+    const word = await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: bad.campaign_id, confirm: 'true', expected_recipients: 5 });
+    assert.equal(word.isError, true); assert.match(word.content[0].text, /confirm must be true/);
+    assert.equal((await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: bad.campaign_id, confirm: true, expected_recipients: 5 })).isError, true);
     // Settings shows which connections can send.
     const list = await t.web('GET', '/api/admin/connections');
     assert.ok(list.body.connections.some((g) => g.scope === 'read draft send'));
   } finally { await t.inst.stop(); }
+});
+
+test('pages on another site cannot call the connector; Accept chooses JSON or one event', () => {
+  assert.equal(originOk('', 'https://mail.example.test'), true);
+  assert.equal(originOk('https://mail.example.test', 'https://mail.example.test'), true);
+  assert.equal(originOk('http://localhost:6274', 'https://mail.example.test'), true);
+  assert.equal(originOk('https://evil.test', 'https://mail.example.test'), false);
+  assert.equal(responseMode(''), 'json');
+  assert.equal(responseMode('application/json, text/event-stream'), 'json');
+  assert.equal(responseMode('text/event-stream'), 'sse');
+  assert.equal(responseMode('text/plain'), '');
+});
+
+test('connector: assistant keys, adding a person, and the local command', async () => {
+  const t = await setup();
+  try {
+    const made = await t.web('POST', '/api/admin/connector-keys', { name: 'Laptop' });
+    assert.equal(made.status, 200);
+    assert.equal(made.body.scope, 'read draft');
+    assert.match(made.body.key, /^oyek_/);
+    const word = await t.web('POST', '/api/admin/connector-keys', { name: 'Nope', allow_send: 'true' });
+    assert.equal(word.body.scope, 'read draft', 'the text "true" does not grant sending');
+    const listed = await t.web('GET', '/api/admin/connections');
+    assert.equal(listed.body.keys[0].prefix, word.body.key.slice(0, 12));
+    assert.ok(!JSON.stringify(listed.body).includes(made.body.key), 'the key is shown once, not in the list');
+
+    const call = rpc(t, made.body.key);
+    const init = await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+    assert.match(init.body.result.instructions, /add or update a subscriber/);
+    assert.match(init.body.result.instructions, /review_link/);
+
+    // Both JSON and an event stream are accepted: the answer stays one JSON object, which is what Claude and ChatGPT read.
+    const both = await fetch(t.base + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${made.body.key}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) });
+    assert.equal(both.status, 200);
+    assert.match(both.headers.get('content-type'), /^application\/json/);
+    assert.deepEqual((await both.json()).result, {});
+    const onlySse = await fetch(t.base + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${made.body.key}`, 'MCP-Protocol-Version': '2026-07-28' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'ping' }) });
+    assert.match(onlySse.headers.get('content-type'), /text\/event-stream/);
+    assert.match(await onlySse.text(), /^event: message\ndata: \{/);
+    const badVer = await fetch(t.base + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${made.body.key}`, 'MCP-Protocol-Version': 'nope' }, body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'ping' }) });
+    assert.equal(badVer.status, 400);
+    const evil = await fetch(t.base + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.test', Authorization: `Bearer ${made.body.key}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'ping' }) });
+    assert.equal(evil.status, 403);
+    assert.equal((await fetch(t.base + '/mcp', { method: 'DELETE', headers: { Authorization: `Bearer ${made.body.key}` } })).status, 405);
+
+    const listId = (await t.web('POST', `/api/admin/b/${t.brandId}/lists`, { name: "Zip's list" })).body.id;
+    t.app.db.run(`INSERT INTO flows(brand_id, name, status, kind, trigger_def, reentry, exit_event, steps, created_at, updated_at) VALUES(?, 'Welcome', 'live', 'marketing', ?, 'once', '', ?, ?, ?)`,
+      t.brandId, JSON.stringify({ type: 'list_join', list_id: listId }), JSON.stringify([{ type: 'email', subject: 'Welcome', blocks: [{ type: 'text', text: 'Hello' }] }]), t.app.now(), t.app.now());
+    const quiet = (await tool(call, 'add_subscriber', { brand_id: t.brandId, email: 'Ann@Zip.test', first_name: 'Ann', lists: ["Zip's list"], consent: true })).structuredContent;
+    assert.equal(quiet.created, true);
+    assert.equal(quiet.status, 'subscribed');
+    assert.deepEqual(quiet.on_lists, [listId]);
+    assert.equal(t.app.db.get('SELECT status, first_name FROM profiles WHERE email = ?', 'ann@zip.test').first_name, 'Ann');
+    assert.equal(t.app.db.get('SELECT COUNT(*) AS n FROM flow_runs').n, 0, 'joining a list does not start an automation unless asked');
+    const started = (await tool(call, 'add_subscriber', { brand_id: t.brandId, email: 'bo@zip.test', lists: [listId], consent: true, start_automations: true })).structuredContent;
+    assert.equal(started.status, 'subscribed');
+    assert.equal(t.app.db.get('SELECT COUNT(*) AS n FROM flow_runs').n, 1);
+    const noConsent = (await tool(call, 'add_subscriber', { brand_id: t.brandId, email: 'cy@zip.test', consent: 'true' })).structuredContent;
+    assert.equal(noConsent.status, 'none', 'the text "true" is not consent');
+    t.app.db.run(`UPDATE profiles SET status = 'unsubscribed' WHERE email = ?`, 'ann@zip.test');
+    const stayed = (await tool(call, 'add_subscriber', { brand_id: t.brandId, email: 'ann@zip.test', consent: true, lists: ["Zip's list"] })).structuredContent;
+    assert.equal(stayed.created, false);
+    assert.equal(stayed.status, 'unsubscribed');
+
+    const drafted = (await tool(call, 'draft_campaign', { brand_id: t.brandId, name: 'January', subject: 'The January box', body: 'Hi {{ first_name|default:"there" }}, the January box is packed.', audience: { lists: [listId] } })).structuredContent;
+    assert.equal(drafted.status, 'draft');
+    assert.match(t.app.db.get('SELECT blocks FROM campaigns WHERE id = ?', drafted.campaign_id).blocks, /January box is packed/);
+    const held = await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: drafted.campaign_id, confirm: true, expected_recipients: 1 });
+    assert.equal(held.isError, true);
+    assert.match(held.content[0].text, /not allowed to schedule/);
+    assert.equal(t.app.db.get('SELECT status FROM campaigns WHERE id = ?', drafted.campaign_id).status, 'draft');
+
+    const sender = await t.web('POST', '/api/admin/connector-keys', { name: 'Can send', allow_send: true });
+    assert.equal(sender.body.scope, 'read draft send');
+    const sendCall = rpc(t, sender.body.key);
+    const sent = (await tool(sendCall, 'schedule_campaign', { brand_id: t.brandId, campaign_id: drafted.campaign_id, confirm: true, expected_recipients: drafted.audience_size })).structuredContent;
+    assert.equal(sent.status, 'scheduled');
+    assert.match(t.app.db.get(`SELECT text FROM messages WHERE kind = 'test' ORDER BY id DESC LIMIT 1`).text, /Can send scheduled "January"/);
+
+    // A website key is for the site API, not for the assistant.
+    const site = await t.web('POST', `/api/admin/b/${t.brandId}/keys`, { name: 'Website' });
+    assert.equal((await rpc(t, site.body.key)('ping')).status, 401);
+
+    const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'server', 'mcp-stdio.js');
+    const child = spawn(process.execPath, [script], { env: { ...process.env, OYE_URL: t.base, OYE_TOKEN: made.body.key } });
+    let out = '';
+    const lines = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { child.kill(); reject(new Error('stdio timed out\n' + out)); }, 8000);
+      child.stdout.on('data', (c) => {
+        out += c;
+        const got = out.split('\n').filter((l) => l.trim());
+        if (got.length >= 1) { clearTimeout(timer); child.stdin.end(); child.kill(); resolve(got); }
+      });
+      child.on('error', reject);
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'list_brands', arguments: {} } }) + '\n');
+    });
+    await new Promise((resolve) => { if (child.exitCode != null) resolve(); else child.on('exit', resolve); });
+    const viaStdio = JSON.parse(lines[0]);
+    assert.deepEqual(viaStdio.result.structuredContent.brands.map((b) => b.name), ['Acme', 'Other']);
+
+    assert.equal((await t.web('DELETE', '/api/admin/connector-keys/' + made.body.id)).status, 200);
+    assert.equal((await call('ping')).status, 401, 'a removed key stops at once');
+    assert.equal((await sendCall('ping')).status, 200);
+  } finally { await t.inst.stop(); }
+});
+
+test('local connector command exits when the address or key is missing', async () => {
+  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'server', 'mcp-stdio.js');
+  const child = spawn(process.execPath, [script], { env: { ...process.env, OYE_URL: '', OYE_TOKEN: '' } });
+  let err = '';
+  child.stderr.on('data', (c) => { err += c; });
+  const code = await new Promise((resolve) => child.on('exit', resolve));
+  assert.equal(code, 1);
+  assert.match(err, /OYE_URL/);
+  assert.doesNotMatch(err, /oyek_/);
 });

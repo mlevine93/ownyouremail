@@ -374,7 +374,7 @@ export function adminRoutes(r, app) {
   r.post(`${B}/profiles`, ({ brand, body }) => {
     const { profile, created } = db.tx(() => {
       const res = upsertProfile(app, brand.id, { email: body.email, first_name: body.first_name, last_name: body.last_name, props: body.props, phone: body.phone },
-        { consent: body.consent === true, source: 'added by hand', sms_consent: body.sms_consent === true, sms_source: 'added by hand', country: smsSettings(brand).country });
+        { consent: body.consent === true, source: str(body.consent_source, 200) || 'added by hand', sms_consent: body.sms_consent === true, sms_source: 'added by hand', country: smsSettings(brand).country });
       for (const id of Array.isArray(body.lists) ? body.lists : []) addToList(app, brand.id, Number(id), res.profile.id, { source: 'added by hand', trigger: body.trigger_flows !== false });
       return res;
     });

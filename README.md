@@ -92,6 +92,72 @@ await fetch("https://mail.example.com/api/v1/identify", {
 
 `consent` must be the JSON value `true`. Without it the person is saved with no consent and gets no marketing email. Every field, limit and error is in [docs/API.md](docs/API.md).
 
+## Use it from Claude or ChatGPT
+
+A connected assistant can list your lists, add or update a subscriber, draft a campaign, and tell you how the last one did. Drafts are the default. Sending only happens when you have allowed it and you clearly ask to send; it still waits 30 minutes, and you get an email with a link to cancel it.
+
+The connector address is on your install, not a shared one. In the app: open a brand, then **Settings**, then **Blocked and account**, then **Connected apps**, and copy **Connector address**. It looks like `https://your-address/mcp`. Everyone on a hosted install uses that same address and signs in as themselves. A login only sees the brands it is allowed to see.
+
+You do not paste a website key into Claude or ChatGPT. A website key (Settings, then Your website) is only for your site. If a screen asks for an API key, make an **assistant key** on the Connected apps card. It is shown once. Leave "Also let this key schedule campaigns to send" unticked unless you want that.
+
+### Claude (the desktop app, or claude.ai)
+
+1. Open **Customize**, then **Connectors**. (If the sidebar says Plugins, open that.)
+2. Click **Add**, then **Add custom connector**.
+3. Paste the connector address. Click **Continue**.
+4. Leave the sign-in method on **OAuth** (it should say Detected). Do not switch it to an API key, and do not paste a website key.
+5. Click **Add**. If it then says **Connect**, click that, sign in to Own Your Email, and press **Allow**.
+
+Claude reaches the address from the internet, on port 443. A copy running only on your computer (`http://localhost:4455`) cannot be added this way. Use the local command further down, or put the app online first.
+
+### Claude Code
+
+In PowerShell or Command Prompt (the address is the one you copied):
+
+```
+claude mcp add --transport http ownyouremail https://your-address/mcp
+```
+
+Open Claude Code, type `/mcp`, choose **ownyouremail**, and sign in in the browser.
+
+To skip the browser and use an assistant key instead:
+
+```
+claude mcp add --transport http ownyouremail https://your-address/mcp --header "Authorization: Bearer oyek_your_key"
+```
+
+### ChatGPT
+
+On the web (chatgpt.com), not the phone app:
+
+1. Open **Plugins**.
+2. Click the **+** button, then **Add custom MCP server**.
+3. Name it Own Your Email. Under Connection, paste the connector address.
+4. Choose **OAuth**. Tick that you understand, then **Create**.
+5. When it asks you to sign in, sign in to Own Your Email and press **Allow**.
+
+Custom servers on ChatGPT are offered on Business and Enterprise plans, and what a Pro plan can do is more limited. If the menu is not there, the plan does not include it yet. Listing it in the ChatGPT directory is a separate submission to OpenAI; the address works before that.
+
+### On your own computer (stdio)
+
+Some apps can only start a program. This one forwards to an Own Your Email that is already running. From the project folder, in PowerShell:
+
+```
+claude mcp add --transport stdio --env OYE_URL=https://your-address --env OYE_TOKEN=oyek_your_key ownyouremail -- node server\mcp-stdio.js
+```
+
+If you are not in the project folder, use the full path to `server\mcp-stdio.js` after `node`. The hosted site does not need this. Use the connector address instead.
+
+### What you can say
+
+- "Draft a campaign to my Zip's list about the January box."
+- "How did my last campaign do?"
+- "Add this subscriber."
+
+Adding someone subscribes them only when they actually opted in. An unsubscribed person stays unsubscribed. Putting them on a list does not start a welcome series unless you ask it to.
+
+Getting into the Claude connector directory or the ChatGPT plugin directory is a submission you make to Anthropic or OpenAI. Nothing extra has to be set in the environment. The address is your public address plus `/mcp`, so the address the app already uses for links in emails has to be the https address people visit.
+
 ## Moving from another tool
 
 1. Export your subscribers as CSV, including the consent column, and import them. Leave "Start automations" off.
@@ -105,6 +171,9 @@ await fetch("https://mail.example.com/api/v1/identify", {
 | Path | What it holds |
 |---|---|
 | `server/index.js` | HTTP server, sign-in, background worker |
+| `server/mcp.js` | Assistant protocol (Model Context Protocol). No email details, so a sibling product can copy it |
+| `server/mcp-stdio.js` | Local command that forwards to a running copy |
+| `server/connector.js` | Sign-in for connected apps, and the tools they can call |
 | `server/db.js` | Schema and migrations |
 | `server/audience.js` | People, lists, events, consent, suppression |
 | `server/flows.js` | Automation engine |

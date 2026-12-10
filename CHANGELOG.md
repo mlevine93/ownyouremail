@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.0 (2026-12-10)
+
+**Add a person from a connected app, and connect with a key**
+- A connected app can add or update a person. They are subscribed only when consent is given as true, and someone who unsubscribed stays unsubscribed. Joining a list does not start an automation unless the app asks for that.
+- Scheduling a campaign now also needs `confirm` set to true, on top of the tick on the Allow screen, the audience count, and the 30 minute wait.
+- A draft can be written as plain text as well as blocks.
+- Settings, under Connected apps, can make an assistant key for screens that ask for an API key, and for Claude Code. It works as that login. A website key does not.
+- The connector speaks Streamable HTTP. `node server/mcp-stdio.js` is a local stand-in that forwards to a running copy. The steps for Claude, Claude Code and ChatGPT are in the README.
+- The protocol lives in `server/mcp.js`, separate from the email tools.
+
 ## 0.14.0 (2026-12-09)
 
 **Connected apps can send, if you allow it**

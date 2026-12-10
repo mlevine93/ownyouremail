@@ -1,6 +1,6 @@
 {
   "name": "mailroom",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Self-hosted email marketing for more than one brand: lists, segments, campaigns and automations. No dependencies.",
   "type": "module",
   "license": "AGPL-3.0-only",
