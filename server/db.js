@@ -278,6 +278,13 @@ export const MIGRATIONS = [
     created_at INTEGER NOT NULL, last_used_at INTEGER);
   CREATE INDEX connector_keys_user ON connector_keys(user_id);
   `,
+  // Back in stock: who asked to hear about which sold-out product (variant_id '' = any variant), and when they were told.
+  `
+  CREATE TABLE restock_waits(id INTEGER PRIMARY KEY AUTOINCREMENT, brand_id INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, product_id TEXT NOT NULL, variant_id TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL, notified_at INTEGER, UNIQUE(profile_id, product_id, variant_id));
+  CREATE INDEX restock_waits_product ON restock_waits(brand_id, product_id);
+  `,
 ];
 
 export function openDb(file = ':memory:') {

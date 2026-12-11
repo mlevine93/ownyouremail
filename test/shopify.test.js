@@ -484,8 +484,9 @@ test('products: a store with the products scope brings in its catalog and last m
     t.fake.orders = [{ lineItems: { nodes: [{ quantity: 1, product: { id: 'gid://shopify/Product/1' } }, { quantity: 3, product: { id: 'gid://shopify/Product/2' } }] } }];
     await t.connect();
     await t.waitFor(() => JSON.parse(t.app.db.get('SELECT sync FROM shopify_stores').sync).products_at);
-    // Product updates are subscribed too.
-    assert.equal(t.fake.subs.length, 10);
+    // Product updates are subscribed too, and "variant back in stock".
+    assert.equal(t.fake.subs.length, 11);
+    assert.ok(t.fake.subs.some((x) => (x.topic || x) === 'VARIANTS_IN_STOCK' || JSON.stringify(x).includes('VARIANTS_IN_STOCK')));
     const rows = t.app.db.all('SELECT * FROM products ORDER BY product_id');
     assert.deepEqual(rows.map((r) => [r.product_id, r.status, r.sold_30d]), [['1', 'active', 1], ['2', 'active', 3], ['3', 'hidden', 0]]);
     assert.equal(rows[0].image, 'https://cdn.shopify.test/c1.jpg');

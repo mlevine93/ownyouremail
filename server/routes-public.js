@@ -15,6 +15,7 @@ import { esc, themeOf } from './render.js';
 import { backupLinkMatches, sendNewestBackup, markBackupLinkUsed } from './backup.js';
 import { onReport } from './breaker.js';
 import { siteScript, recordSiteEvent, withVisitor, markScriptSeen, popupFor } from './site.js';
+import { askRestock, restockFor } from './restock.js';
 
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '86400' };
@@ -149,7 +150,7 @@ export function publicRoutes(r, app) {
     const brand = db.get('SELECT * FROM brands WHERE public_key = ?', key) || fail(404, 'Unknown script.');
     // Only a load from one of the shop's own pages (the browser names the page) counts as the script being installed.
     markScriptSeen(app, brand, req.headers.referer);
-    const js = siteScript(app.cfg.publicUrl, brand.public_key, popupFor(app, brand));
+    const js = siteScript(app.cfg.publicUrl, brand.public_key, popupFor(app, brand), restockFor(app, brand));
     // Five minutes, so a change to the pop-up reaches the shop's site soon after it is saved.
     res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*', 'Content-Length': Buffer.byteLength(js) });
     res.end(js);
@@ -165,6 +166,22 @@ export function publicRoutes(r, app) {
     sendJson(res, 200, { ok: !!out.ok }, CORS);
     return null;
   }, { public: true, limit: [300, 60e3] });
+
+  // ---- back in stock (see restock.js) ----
+  r.options('/api/v1/restock/:key', ({ res }) => { res.writeHead(204, CORS); res.end(); return null; }, { public: true });
+  // Like a form: a limited number of requests an hour per shop, so it cannot be used to load up strangers' addresses.
+  const restockHits = new Map();
+  r.post('/api/v1/restock/:key', ({ params, body, res }) => {
+    const brand = db.get('SELECT * FROM brands WHERE public_key = ?', params.key) || fail(404, 'Unknown shop.');
+    const now = app.now(); let w = restockHits.get(brand.id);
+    if (!w || now - w.start > 3600e3) { w = { start: now, n: 0 }; restockHits.set(brand.id, w); }
+    if (!body.website && ++w.n > 300) { sendJson(res, 429, { error: 'Too many requests right now. Please try again in an hour.' }, CORS); return null; }
+    try { sendJson(res, 200, db.tx(() => askRestock(app, brand, body)), CORS); } catch (e) {
+      if (e.status === 400 || e.status === 404) { sendJson(res, e.status, { error: e.message }, CORS); return null; }
+      throw e;
+    }
+    return null;
+  }, { public: true, limit: [12, 60e3] });
 
   // ---- sign-up forms ----
   const formByToken = (token) => db.get('SELECT * FROM forms WHERE token = ?', token) || fail(404, 'This form no longer exists.');

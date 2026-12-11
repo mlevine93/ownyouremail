@@ -7,6 +7,7 @@ import { brandSuspended } from './hosted.js';
 import { sha } from './crypto.js';
 import { themeOf } from './render.js';
 import { parse } from './db.js';
+import { restockScript } from './restock.js';
 
 export const VISITOR_PARAM = '_oye';
 export const SITE_EVENTS = ['Viewed Product', 'Active on Site'];
@@ -170,9 +171,9 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 
 // The script the shop puts on every page. Plain JavaScript, no cookies: the code is kept in the browser's storage.
 // The code is taken out of the address bar before anything else, so it is never copied or shared with the page link.
-export function siteScript(base, publicKey, popup = null) {
+export function siteScript(base, publicKey, popup = null, restock = null) {
   const endpoint = `${base}/t/v/${publicKey}`;
-  return `/* Own Your Email: records product views for people who arrived from your emails, and shows your sign-up pop-up. */
+  return `/* Own Your Email: records product views for people who arrived from your emails, shows your sign-up pop-up and back-in-stock button. */
 (function(){var E=${JSON.stringify(endpoint)},P=${JSON.stringify(VISITOR_PARAM)},K="oye_visitor",v=null;
 try{var q=new URLSearchParams(location.search);v=q.get(P);
 if(v){q.delete(P);var s=q.toString();history.replaceState(history.state,"",location.pathname+(s?"?"+s:"")+location.hash);}}catch(e){}
@@ -187,6 +188,6 @@ var pq=new URLSearchParams(location.search);pq.delete(P);var ps=pq.toString(),pa
 if(pr||/product/i.test(meta("og:type"))){var vr=pr&&pr.variants&&pr.variants[0],price=vr&&vr.price!=null?vr.price/100:parseFloat(meta("product:price:amount")||meta("og:price:amount"));
 send("Viewed Product",{product_id:pr?String(pr.id):"",name:meta("og:title")||document.title,url:page,image:meta("og:image").replace(/^\\/\\//,"https://"),price:isNaN(price)?null:price});}
 else{var a=null;try{a=sessionStorage.getItem(K+"_a");sessionStorage.setItem(K+"_a","1");}catch(e){}
-if(!a)send("Active on Site",{url:page});}}catch(e){}})();${popupScript(base, popup)}
+if(!a)send("Active on Site",{url:page});}}catch(e){}})();${popupScript(base, popup)}${restockScript(base, publicKey, restock)}
 `;
 }

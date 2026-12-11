@@ -75,7 +75,11 @@ export function cleanTrigger(t) {
 
 // Called whenever a person joins a list or does something. Starts a run in each live flow that matches.
 // Events that mean someone is still shopping. Email about them is marketing, whatever the automation is set to.
-export const MARKETING_EVENTS = ['Started Checkout', 'Checkout Started', 'Added to Cart', 'Viewed Product', 'Active on Site'];
+export const BACK_IN_STOCK = 'Back in Stock';
+export const MARKETING_EVENTS = ['Started Checkout', 'Checkout Started', 'Added to Cart', 'Viewed Product', 'Active on Site', BACK_IN_STOCK];
+// Someone who asked to hear when an item is back, with no marketing consent on file, still gets that alert (with its
+// unsubscribe link). Only the first email of that one trip: the sender checks that part.
+export const askedFor = (profile, ctx) => !!ctx?._asked && profile.status === 'none';
 // "Order and account" email skips the unsubscribe link and reaches people who unsubscribed, so it may only answer something
 // the person did as a customer. A sign-up or a shopping reminder is marketing, even in an automation saved before this rule.
 export function isMarketing(flow) {
@@ -92,16 +96,19 @@ export function triggerFlows(app, brandId, profileId, trig) {
   // A trip that starts in test mode stays a practice run: it must not carry on to real people once the brand goes live.
   const practice = !app.db.get('SELECT live FROM brands WHERE id = ?', brandId)?.live;
   let started = 0;
+  // A request is for one alert: only the first automation it starts may email someone without consent.
+  let asked = !!trig.asked && trig.name === BACK_IN_STOCK;
   for (const f of flows) {
     const t = parse(f.trigger_def, {});
     if (t.type !== trig.type) continue;
     if (t.type === 'event' && t.event !== trig.name) continue;
     if (t.type === 'list_join' && Number(t.list_id) !== Number(trig.list_id)) continue;
     const ctx = { event: trig.props || {} };
+    if (asked) ctx._asked = 1;
     if (t.filter && !evaluate(app, profile, t.filter, ctx)) continue;
     // Marketing automations only take in people who can receive marketing, so a "once" run is never used up on someone it cannot email.
     const steps = parse(f.steps, []);
-    if (isMarketing(f) && !canReceive(profile, flowChannels(steps))) continue;
+    if (isMarketing(f) && !canReceive(profile, flowChannels(steps)) && !(askedFor(profile, ctx) && flowChannels(steps).has('email'))) continue;
     // once: one trip ever. one_at_a_time: again only after the last trip ended. always: every trigger gets its own trip.
     if (f.reentry === 'once' && app.db.get('SELECT 1 AS x FROM flow_runs WHERE flow_id = ? AND profile_id = ?', f.id, profileId)) continue;
     if (f.reentry !== 'always' && app.db.get(`SELECT 1 AS x FROM flow_runs WHERE flow_id = ? AND profile_id = ? AND status = 'active'`, f.id, profileId)) continue;
@@ -113,6 +120,7 @@ export function triggerFlows(app, brandId, profileId, trig) {
     app.db.run(
       `INSERT INTO flow_runs(flow_id, brand_id, profile_id, status, step_id, next_at, context, started_at) VALUES(?,?,?,'active',?,?,?,?)`,
       f.id, brandId, profileId, steps[0].id, now, JSON.stringify(ctx), now);
+    if (ctx._asked) asked = false;
     started++;
   }
   return started;
@@ -137,7 +145,7 @@ function advance(app, run) {
     if (flow.exit_event && hasExited(app, flow, run)) {
       return finish('exited', `did "${flow.exit_event}"`);
     }
-    if (isMarketing(flow) && !canReceive(profile, channels)) return finish('exited', ['unsubscribed', 'bounced', 'complained'].includes(profile.status) ? profile.status : 'can no longer be reached');
+    if (isMarketing(flow) && !canReceive(profile, channels) && !askedFor(profile, ctx)) return finish('exited', ['unsubscribed', 'bounced', 'complained'].includes(profile.status) ? profile.status : 'can no longer be reached');
     const found = findStep(steps, stepId);
     if (!found) return finish('exited', 'step was removed from the flow');
     const { step, next } = found;

@@ -102,7 +102,7 @@ export function addToList(app, brandId, listId, profileId, { source = '', trigge
 }
 
 // Record something a person did. dedupe_key makes retried webhooks safe: the same key is stored once.
-export function trackEvent(app, brandId, profileId, { name, props = {}, value = null, ts = null, dedupe_key = null }, { trigger = true } = {}) {
+export function trackEvent(app, brandId, profileId, { name, props = {}, value = null, ts = null, dedupe_key = null }, { trigger = true, asked = false } = {}) {
   const n = String(name || '').trim().slice(0, 120);
   if (!n) throw Object.assign(new Error('Event name is required.'), { status: 400 });
   const when = Number.isFinite(Number(ts)) && Number(ts) > 0 ? Number(ts) : app.now();
@@ -122,8 +122,9 @@ export function trackEvent(app, brandId, profileId, { name, props = {}, value = 
     return eid;
   });
   if (id == null) return { recorded: false };
-  if (trigger) triggerFlows(app, brandId, profileId, { type: 'event', name: n, props: p });
-  return { recorded: true, id };
+  // asked: only restock.js sets it, for a real waiting-list request (see askedFor in flows.js).
+  const started = trigger ? triggerFlows(app, brandId, profileId, { type: 'event', name: n, props: p, asked: !!asked }) : 0;
+  return { recorded: true, id, started };
 }
 
 // An automation whose "stops when" event just happened ends now, with what it had waiting, instead of at its next step.

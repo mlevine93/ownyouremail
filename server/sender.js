@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { rand } from './crypto.js';
 import { parse } from './db.js';
 import { buildEmail, applyTracking, contextFor } from './render.js';
-import { findStep, isMarketing } from './flows.js';
+import { findStep, isMarketing, askedFor } from './flows.js';
 import { isSuppressed, suppress, trackEvent, smsUnsubscribe, smsOptedOut, SMS_CONFIRM_WAIT } from './audience.js';
 import { SMS_PROVIDERS, renderSms, quietUntil, smsSettings, normPhone, DEAD_NUMBER_CODES, smsConfirmText } from './sms.js';
 import { sendResend } from './providers/resend.js';
@@ -94,7 +94,10 @@ export function prepare(app, msg) {
   }
 
   if (isSuppressed(app, brand.id, profile.email) || ['bounced', 'complained'].includes(profile.status)) return { action: 'skip', reason: 'address is suppressed' };
-  if (src.marketing && profile.status !== 'subscribed') return { action: 'skip', reason: profile.status === 'unsubscribed' ? 'unsubscribed' : 'no marketing consent on record' };
+  // The one alert someone asked for (askedFor in flows.js): the first email of that trip, never a later one.
+  const asked = src.flow && askedFor(profile, parse(src.run.context, {}))
+    && !db.get(`SELECT 1 AS x FROM messages WHERE run_id = ? AND channel = 'email' AND id < ?`, msg.run_id, msg.id);
+  if (src.marketing && profile.status !== 'subscribed' && !asked) return { action: 'skip', reason: profile.status === 'unsubscribed' ? 'unsubscribed' : 'no marketing consent on record' };
   if (!brand.from_email) return { action: 'fail', reason: 'brand has no From address yet' };
   if (src.marketing && !brand.postal_address.trim()) return { action: 'fail', reason: 'brand has no postal address (required on marketing email)' };
   if (!String(src.content.subject || '').trim()) return { action: 'fail', reason: 'email has no subject line' };

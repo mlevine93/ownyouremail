@@ -63,6 +63,20 @@ export const RECIPES = [
     }),
   },
   {
+    key: 'back-in-stock', name: 'Back in stock',
+    about: 'Switching this on adds an "Email me when it\'s back" button to sold-out products on your Shopify store. When Shopify says the item is in stock again, everyone who asked gets one email. Needs Shopify connected with products allowed, and the site script on your shop.',
+    build: () => ({
+      name: 'Back in stock', kind: 'marketing', trigger: { type: 'event', event: 'Back in Stock' }, reentry: 'always',
+      steps: [
+        { type: 'email', name: 'It is back', subject: '{{ event.name|default:"It" }} is back in stock', preheader: '', mode: 'blocks', blocks: [
+          { type: 'text', text: 'Hi {{ first_name|default:"there" }},\n\nYou asked us to tell you when {{ event.name|default:"this" }} was back. It is in stock now.\n\n[Add a line on how fast it sold out last time, if that is true.]' },
+          { type: 'image', src: '{{ event.image }}', alt: '{{ event.name }}', href: '{{ event.url }}', width: 320, align: 'left' },
+          { type: 'button', label: 'Get it now', url: '{{ event.url }}', align: 'left' },
+        ] },
+      ],
+    }),
+  },
+  {
     key: 'thank-you', name: 'Thank you after an order', about: 'One email two days after "Placed Order". Every order gets its own.',
     build: () => ({
       name: 'Thank you after an order', kind: 'marketing', trigger: { type: 'event', event: 'Placed Order' }, reentry: 'always',

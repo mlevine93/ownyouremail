@@ -11,12 +11,13 @@ import { parse } from './db.js';
 import { rand } from './crypto.js';
 import { upsertProfile, addToList, trackEvent, normEmail, validEmail, unsubscribe } from './audience.js';
 import { saveProduct, linesOf } from './products.js';
+import { restocked } from './restock.js';
 
 export const API_VERSION = '2026-10';
 export const SCOPES = 'read_customers,read_orders,read_products';
 const TOPICS = ['CUSTOMERS_CREATE', 'CUSTOMERS_UPDATE', 'CUSTOMERS_EMAIL_MARKETING_CONSENT_UPDATE', 'ORDERS_CREATE', 'CHECKOUTS_CREATE', 'CHECKOUTS_UPDATE', 'APP_UNINSTALLED'];
 // Product updates need the products scope. A store connected before it was asked for keeps working without them.
-const PRODUCT_TOPICS = ['PRODUCTS_CREATE', 'PRODUCTS_UPDATE', 'PRODUCTS_DELETE'];
+const PRODUCT_TOPICS = ['PRODUCTS_CREATE', 'PRODUCTS_UPDATE', 'PRODUCTS_DELETE', 'VARIANTS_IN_STOCK'];
 export const hasProductScope = (scope) => String(scope || '').split(',').map((s) => s.trim()).some((s) => s === 'read_products' || s === 'write_products');
 const LIST_NAME = 'Shopify customers';
 const STATE_MS = 15 * 60e3;
@@ -353,6 +354,7 @@ export function applyWebhook(app, brandId, topic, p) {
     if (!changed) return 'checkout seen';
     return 'checkout updated';
   }
+  if (topic === 'variants/in_stock') return `back in stock: ${restocked(app, brandId, p.product_id, p.id)} told`;
   if (topic === 'products/create' || topic === 'products/update' || topic === 'products/delete') {
     if (topic === 'products/delete') { saveProduct(app, brandId, { product_id: p.id, deleted: true }); return 'product removed'; }
     const shop = row(app, brandId)?.shop || '';
@@ -528,7 +530,7 @@ export async function finishConnect(app, brandId) {
   try {
     await registerWebhooks(app, brand, { shop: start.shop, gen });
     if (!mine()) return;
-    setSync(app, brandId, { hooks_ok: true });
+    setSync(app, brandId, { hooks_ok: true, instock_hook: true });
     setError(app, brandId, '');
   } catch (e) {
     if (!mine()) return;
@@ -575,6 +577,14 @@ export function tickShopify(app) {
     else if (sy.running) backfill(app, r.brand_id);
     // The catalog once a day (a failed try waits a day too, so a refusal is not repeated every hour).
     else if (hasProductScope(c.scope) && app.now() - Math.max(Number(sy.products_at) || 0, Number(sy.products_tried_at) || 0) > 86400e3) syncProducts(app, r.brand_id);
+    // A store that allowed products before back-in-stock alerts existed is subscribed to them once (a refusal waits a day).
+    if (sy.hooks_ok && hasProductScope(c.scope) && !sy.instock_hook && app.now() - (Number(sy.instock_tried_at) || 0) > 86400e3) {
+      setSync(app, r.brand_id, { instock_tried_at: app.now() });
+      const brand = app.db.get('SELECT * FROM brands WHERE id = ?', r.brand_id);
+      registerWebhooks(app, brand, { shop: r.shop, gen: c.gen })
+        .then(() => { if (sameConnection(app, r.brand_id, r.shop, c.gen)) setSync(app, r.brand_id, { instock_hook: true }); })
+        .catch((e) => app.log('shopify in-stock hook failed', r.brand_id, e.message));
+    }
   }
   app.db.run('DELETE FROM shopify_seen WHERE ts < ?', app.now() - 7 * 86400e3);
 }
