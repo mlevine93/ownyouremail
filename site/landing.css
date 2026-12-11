@@ -144,6 +144,13 @@ section.closing { text-align: center; padding-bottom: 96px; }
 .compare thead th { background: var(--ink); color: var(--surface); font-size: 14px; font-weight: 700; }
 .compare tbody th { font-weight: 700; width: 28%; }
 .compare tr:last-child th, .compare tr:last-child td { border-bottom: 0; }
+/* Price heatmap: green = cheapest, red = priciest (Mack 2026-12-11). The number stays in each cell, so color is never the only cue. */
+.heat td { font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .heat th, .heat td { padding: 12px 9px; } }
+.heat-1 { background: #bfe8cc; } .heat-2 { background: #fdf0b8; }
+.heat-3 { background: #fbc99a; } .heat-4 { background: #f19a92; }
+.heat-key { display: flex; justify-content: center; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-2); margin: 12px 0 0; }
+.heat-key span { width: 28px; height: 14px; border-radius: 4px; border: 1px solid var(--line); }
 .calc { background: var(--tint); border: 1px solid var(--ink); border-radius: var(--radius); padding: 24px 26px; }
 .calc label { display: block; font-weight: 750; margin-bottom: 8px; }
 .calc .field { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
