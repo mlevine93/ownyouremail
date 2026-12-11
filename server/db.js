@@ -269,6 +269,15 @@ export const MIGRATIONS = [
     kind TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL);
   CREATE INDEX oauth_tokens_grant ON oauth_tokens(grant_id);
   `,
+  // Assistant keys: a login makes one for Claude Code or any screen that asks for an API key.
+  // The key itself is not stored, only its hash. It sees the same brands as that login.
+  `
+  CREATE TABLE connector_keys(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, prefix TEXT NOT NULL, key_hash TEXT UNIQUE NOT NULL, scope TEXT NOT NULL,
+    created_at INTEGER NOT NULL, last_used_at INTEGER);
+  CREATE INDEX connector_keys_user ON connector_keys(user_id);
+  `,
 ];
 
 export function openDb(file = ':memory:') {

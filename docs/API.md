@@ -4,6 +4,8 @@ Three calls let your site tell Own Your Email about people and what they do. Cre
 
 **Call these from your server only.** The key is a secret, and the endpoints do not answer browser (CORS) requests. For a sign-up box on a page, use a Sign-up form.
 
+A website key does not sign Claude or ChatGPT in. That connection is a different address (`/mcp`) and is described in the README under "Use it from Claude or ChatGPT".
+
 Every request is JSON with these headers:
 
 ```

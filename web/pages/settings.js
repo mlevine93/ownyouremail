@@ -236,6 +236,24 @@ export async function settingsPage(args = []) {
     const r = await api('POST', B('/keys'), { name: 'Website' });
     modal({ title: 'Your new key', body: h('div', { class: 'stack' }, h('p', {}, 'Copy it now. For safety it is shown only this once.'), h('pre', { class: 'snip' }, r.key), h('button', { class: 'btn', onclick: () => copy(r.key) }, icon('copy'), 'Copy key')), onClose: rerender });
   });
+  const newAssistantKey = act(async () => {
+    const v = { name: 'Assistant', allow_send: false };
+    const m = modal({
+      title: 'New assistant key',
+      body: h('div', { class: 'stack' },
+        h('p', {}, 'Use this when Claude or ChatGPT asks for an API key, or for Claude Code. It works as you, for every brand this login can see. It is shown only once. A website key does not work for this.'),
+        field('Name', input(v.name, (x) => { v.name = x; }, { maxlength: 80 })),
+        check('Also let this key schedule campaigns to send', false, (x) => { v.allow_send = x; }, 'Off unless you tick it. Each campaign still waits 30 minutes, and you are emailed a link to cancel it.')),
+      actions: [
+        h('button', { class: 'btn', onclick: () => m.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: act(async () => {
+          const r = await api('POST', '/api/admin/connector-keys', { name: v.name, allow_send: v.allow_send === true });
+          m.close();
+          modal({ title: 'Your new assistant key', body: h('div', { class: 'stack' }, h('p', {}, 'Copy it now. For safety it is shown only this once.'), h('pre', { class: 'snip' }, r.key), h('button', { class: 'btn', onclick: () => copy(r.key) }, icon('copy'), 'Copy key')), onClose: rerender });
+        }) }, 'Create key'),
+      ],
+    });
+  });
   const snippet = `// Tell Own Your Email something happened (starts any automation tied to that event)
 await fetch("${base}/api/v1/track", {
   method: "POST",
@@ -379,14 +397,23 @@ await fetch("${base}/api/v1/identify", {
       h('div', { class: 'card stack' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Never email these'), h('button', { class: 'btn small', onclick: supImport }, 'Add addresses')),
         h('p', { class: 'muted', style: { margin: 0 } }, hide(num(sup.total)), ` blocked address${sup.total === 1 ? '' : 'es'}. Hard bounces and spam reports land here on their own.`),
         sup.rows.length ? h('ul', { class: 'plain', style: { fontSize: '14px', maxHeight: '180px', overflowY: 'auto' } }, sup.rows.slice(0, 50).map((s) => h('li', { class: 'row', style: { padding: '3px 0' } }, h('span', { class: 'grow' }, hide(s.email)), h('small', {}, `${s.reason} · ${day(s.ts)}`)))) : null),
-      h('div', { class: 'card stack' }, h('h2', {}, 'Connected apps'),
-        h('p', { class: 'muted', style: { margin: 0 } }, 'Let Claude, ChatGPT and other assistants read your results and write draft campaigns for every brand you can see. They can only schedule a campaign to send if you tick that box when you connect them; each one then waits at least 30 minutes and you are emailed a link to cancel it.'),
+      h('div', { class: 'card stack' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Connected apps'), h('button', { class: 'btn', onclick: newAssistantKey }, icon('plus'), 'New assistant key')),
+        h('p', { class: 'muted', style: { margin: 0 } }, 'Let Claude, ChatGPT and other assistants read your results, add people, and write draft campaigns for every brand you can see. They can only schedule a campaign to send if you tick that box when you connect them; each one then waits at least 30 minutes and you are emailed a link to cancel it.'),
         h('div', { class: 'row' }, h('span', { style: { minWidth: '110px' } }, 'Connector address'), h('code', { class: 'grow', style: { wordBreak: 'break-all' } }, conn.mcp_url), h('button', { class: 'btn small', onclick: () => copy(conn.mcp_url) }, 'Copy')),
-        h('small', {}, 'In Claude: Settings, then Connectors, then Add custom connector, and paste this address. You will be asked to sign in here and allow it.'),
+        h('details', {}, h('summary', { style: { cursor: 'pointer', fontWeight: 600, fontSize: '14px' } }, 'How to connect Claude or ChatGPT'),
+          h('div', { class: 'stack', style: { gap: '8px', marginTop: '8px' } },
+            h('p', { style: { margin: 0 } }, h('b', {}, 'Claude'), ' (the app or claude.ai): Customize, then Connectors, then Add, then Add custom connector. Paste the address above. Leave the sign-in method on OAuth (the one it detected). Sign in here and press Allow.'),
+            h('p', { style: { margin: 0 } }, h('b', {}, 'Claude Code'), ', in PowerShell or Command Prompt:'),
+            h('div', { class: 'row' }, h('code', { class: 'grow', style: { wordBreak: 'break-all' } }, `claude mcp add --transport http ownyouremail ${conn.mcp_url}`), h('button', { class: 'btn small', onclick: () => copy(`claude mcp add --transport http ownyouremail ${conn.mcp_url}`) }, 'Copy')),
+            h('p', { class: 'muted', style: { margin: 0 } }, 'Then open Claude Code, type /mcp, choose ownyouremail, and sign in.'),
+            h('p', { style: { margin: 0 } }, h('b', {}, 'ChatGPT'), ' (on the web): Plugins, then the plus button, then Add custom MCP server. Paste the address. Choose OAuth. Tick that you understand, then create it. A website key does not work here. Use an assistant key only when a screen asks for an API key.'))),
         conn.connections.length ? h('table', {}, h('tbody', {}, conn.connections.map((g) => h('tr', {}, h('td', {}, h('b', {}, g.name), h('small', { style: { display: 'block' } }, `returns to ${g.returns_to}`)),
           h('td', {}, g.scope.includes('send') ? h('b', {}, 'Can schedule sends') : g.scope.includes('draft') ? (g.scope.includes('read') ? 'Read and write drafts' : 'Write drafts only') : 'Read only'), h('td', {}, g.last_used_at ? `last used ${when(g.last_used_at)}` : 'not used yet'),
           h('td', { style: { textAlign: 'right' } }, h('button', { class: 'btn small danger', onclick: act(async () => { if (await confirmBox(`Disconnect ${g.name}?`, 'It loses access straight away. You can connect it again later.', { label: 'Disconnect', danger: true })) { await api('DELETE', '/api/admin/connections/' + g.id); rerender(); } }) }, 'Disconnect'))))))
-          : conn.error ? h('div', { class: 'note bad' }, `Connected apps did not load: ${conn.error} Reload the page to see and disconnect them.`) : h('small', {}, 'No apps connected yet.')),
+          : conn.error ? h('div', { class: 'note bad' }, `Connected apps did not load: ${conn.error} Reload the page to see and disconnect them.`) : (conn.keys || []).length ? null : h('small', {}, 'No apps connected yet.'),
+        (conn.keys || []).length ? h('table', {}, h('tbody', {}, conn.keys.map((k) => h('tr', {}, h('td', {}, h('b', {}, k.name)), h('td', { class: 'mono' }, k.prefix + '…'),
+          h('td', {}, k.scope.includes('send') ? h('b', {}, 'Can schedule sends') : 'Read and write drafts'), h('td', {}, k.last_used_at ? `last used ${when(k.last_used_at)}` : 'not used yet'),
+          h('td', { style: { textAlign: 'right' } }, h('button', { class: 'btn small danger', onclick: act(async () => { if (await confirmBox(`Remove the key ${k.name}?`, 'Anything still using it stops straight away.', { label: 'Remove key', danger: true })) { await api('DELETE', '/api/admin/connector-keys/' + k.id); rerender(); } }) }, 'Remove')))))) : null),
       h('div', { class: 'card stack' }, h('h2', {}, 'Account and danger zone'),
         h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Signed in as ', hide(state.email)), h('button', { class: 'btn small', onclick: changePassword }, 'Change password')),
         h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Copy this brand\'s setup to another install (no people, no keys)'), h('a', { class: 'btn small', href: B('/export') }, 'Download')),
