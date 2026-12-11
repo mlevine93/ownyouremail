@@ -64,7 +64,7 @@ Built in phases so each one can be checked before the next starts. Status words:
 | More than one sign-in, roles | Done 2026-12-01 | owner + members, per-brand access, invite and new-password links (`test/safety.test.js`) |
 | Message retention / pruning | Later | every sent email's HTML is kept |
 | SMS | Done | through your own Twilio account; see TEXTING.md. Not yet run against real Twilio |
-| Push, on-site popups, product feeds | Later | popups and product blocks are the most-asked gaps for shops (audit 2026-12-04) |
+| Push, product feeds | Later | product blocks are among the most-asked gaps for shops (audit 2026-12-04); on-site sign-up pop-ups shipped in 0.10.0 |
 
 ## Shopify sync (0.5, 2026-12-04)
 
