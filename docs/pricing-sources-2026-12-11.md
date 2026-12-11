@@ -27,5 +27,15 @@ All prices are US list prices, billed monthly, before promos or taxes. Recheck b
 - Benchmark shows Mailchimp Essentials at 1,500 contacts as $26, not $26.50. Essentials is not in the table.
 - emailvendorselection shows the Mailchimp free plan as 500 contacts. Mailchimp's own page says 250. The free plan is not in the table.
 
+## Billing rules used on /mailchimp-alternative and /omnisend-alternative (read 2026-12-11)
+- Mailchimp counts subscribed, unsubscribed and non-subscribed contacts; archived, cleaned and pending don't. mailchimp.com/help/about-your-contacts/. Second: benchmarkemail.com/blog/mailchimp-pricing/ (updated Nov 2026). Match.
+- Mailchimp sends: Standard 12x contacts, Essentials 10x. mailchimp.com/pricing/marketing/. Second: emailvendorselection.com (2026-12-09), which also says 10x for Standard in one place. Mostly a match.
+- Mailchimp Essentials: "4 journey points" (Mailchimp's wording). Second: emailvendorselection.com, mailmodo.com. Match.
+- Mailchimp Standard billed monthly; annual only for Premium and Standard 10,000+ through sales. Pricing page; benchmarkemail.com. Match.
+- Mailchimp merge tag *|FNAME|*: mailchimp.com/help/all-the-merge-tags-cheat-sheet/. No second source checked.
+- Omnisend bills subscribed and non-subscribed; unsubscribed not billed. support.omnisend.com/en/articles/2283169 and omnisend.com/pricing/. Second: retainful.com (2026-02-16). Match.
+- Omnisend Standard: 12x sends; no SMS on Standard since 2026-05-04 except legacy. support.omnisend.com/en/articles/3533018. Second: retainful.com (12x; predates the SMS change). Match on sends.
+- Omnisend $11.20 = "Pay 3 months upfront (save 30%)", once, on a first upgrade. omnisend.com/pricing/ and article 3533018. A Lilach Bullock review reads it differently; Omnisend's own pages agree.
+
 ## Why the 25,000 column was cut
 Own Your Email's $9 plan includes 10,000 emails a month, so one campaign to 25,000 people goes over it. Mack approved cutting the column on 2026-12-11.

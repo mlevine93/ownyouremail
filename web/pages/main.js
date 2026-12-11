@@ -1,6 +1,17 @@
 import { pv, h, fill, api, B, state, toast, act, modal, confirmBox, field, input, textarea, select, check, pill, empty, pagehead, pager, num, pct, when, ago, link, copy, icon, money, MONEY_HELP } from '../ui.js';
 import { avatar, newBrandDialog, rerender } from '../app.js';
 
+// One bar per day for the last 30 days. Each bar says its own day and value on hover.
+function dayBars(rows, today, value, show, aria, emptyText) {
+  const byDay = Object.fromEntries(rows.map((x) => [x.day, value(x)]));
+  const days = Array.from({ length: 30 }, (_, i) => ({ day: today - 29 + i, v: byDay[today - 29 + i] || 0 }));
+  const max = Math.max(...days.map((x) => x.v));
+  if (!max) return h('p', { class: 'muted' }, emptyText);
+  const date = (day) => new Date(day * 86400000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return h('div', { class: 'bars', role: 'img', 'aria-label': aria }, days.map((x) =>
+    h('div', { class: x.v ? '' : 'zero', style: { height: Math.max(2, (100 * x.v) / max) + '%' }, title: `${date(x.day)}: ${show(x.v)}` })));
+}
+
 const stat = (value, label, sub) => h('div', { class: 'card stat' }, h('b', {}, value), h('span', {}, label), sub ? h('small', { class: 'muted' }, sub) : null);
 
 // Why each setup step matters, in one line, and where its button goes.
@@ -18,16 +29,18 @@ export async function homePage() {
   const b = state.brand;
   const m = d.messages;
   const out = (m.sent || 0) + (m.dry || 0);
+  const joined = (d.join_daily || []).reduce((a, x) => a + x.n, 0);
   const was = Object.fromEntries(d.checklist.map((c) => [c.key, c.done]));
   const steps = [['identity', was.identity], ['provider', was.provider], ['test', (tests.total || 0) > 0], ['people', was.people], ['write', d.counts.approved_campaigns > 0], ['live', was.live]]
     .map(([key, done]) => ({ key, done: !!done, title: STEP[key][0], why: STEP[key][1], to: STEP[key][2], cta: STEP[key][3] }));
-  const todo = steps.filter((c) => !c.done);
+  const todo = b.demo ? [] : steps.filter((c) => !c.done); // the demo shop shows its numbers, not setup steps
   const doneCount = steps.length - todo.length;
   const days = [];
   const byDay = Object.fromEntries(d.daily.map((x) => [x.day, x]));
   for (let i = 29; i >= 0; i--) days.push(byDay[d.today - i] || { sent: 0, dry: 0 });
   const max = Math.max(1, ...days.map((x) => (x.sent || 0) + (x.dry || 0)));
   return h('div', { class: 'stack' },
+    b.demo ? h('div', { class: 'note' }, 'This is a demo shop. Every person, email and order in it is made up, and it stays in test mode, so it can never email anyone.') : null,
     pagehead(b.name, [todo.length ? `${doneCount} of ${steps.length} setup steps done.` : 'The last 30 days.', b.managed_usage?.limit ? pv(` ${num(b.managed_usage.sent)} of ${num(b.managed_usage.limit)} emails this month.`) : null],
       todo.length ? null : h('a', { class: 'btn', href: link('flows') }, icon('flow'), 'Automations'), todo.length ? null : h('a', { class: 'btn primary', href: link('campaigns') }, icon('send'), 'New campaign')),
     todo.length ? h('section', { class: 'next', 'aria-label': 'What to do next' },
@@ -49,6 +62,18 @@ export async function homePage() {
           ? `, ${pct(d.money.email.revenue, d.money.all.revenue)} of ${money(d.money.all.revenue, d.money.all.currency)}` : '') : 'No orders yet')),
       stat(num(d.people.subscribed), 'Subscribers', `${num(d.people.total)} people in total, ${num(d.people.fresh)} new`)),
     todo.length ? null : h('div', { class: 'grid cols-2' },
+      h('div', { class: 'card' }, h('h2', {}, 'Money from email per day'),
+        dayBars(d.money_daily || [], d.today, (x) => x.revenue, (v) => money(v, d.money?.email.currency), `${money((d.money_daily || []).reduce((a, x) => a + x.revenue, 0), d.money?.email.currency)} from email over these 30 days`, 'No orders have come from email yet.'),
+        m.sent_email && d.money?.email.revenue ? h('p', { class: 'muted pv', style: { marginTop: '12px', fontSize: '13px' } }, `${money(d.money.email.revenue / m.sent_email, d.money.email.currency)} earned for every email sent`) : null),
+      h('div', { class: 'card' }, h('h2', {}, 'New subscribers per day'),
+        dayBars(d.join_daily || [], d.today, (x) => x.n, (v) => `${num(v)} joined`, `${num(joined)} new subscribers over these 30 days`, 'Nobody new has joined in the last 30 days.'),
+        h('p', { class: 'muted pv', style: { marginTop: '12px', fontSize: '13px' } }, `${num(joined)} joined and stayed · ${num(d.unsubscribed)} unsubscribed`))),
+    todo.length || !(d.top || []).length ? null : h('div', { class: 'card' }, h('h2', {}, 'What earned the most'), h('p', { class: 'muted' }, 'Emails that led to orders in the last 30 days.'),
+      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Email'), h('th', {}, 'Type'), h('th', { class: 'num' }, 'Orders'), h('th', { class: 'num' }, 'Money'))),
+        h('tbody', {}, d.top.map((t) => h('tr', {},
+          h('td', {}, h('a', { href: link(t.campaign_id ? 'campaigns/' + t.campaign_id : 'flows/' + t.flow_id) }, t.name || '(deleted)')), h('td', {}, t.campaign_id ? 'Campaign' : 'Automation'),
+          h('td', { class: 'num pv' }, num(t.orders)), h('td', { class: 'num pv' }, money(t.revenue, d.money?.email.currency))))))),
+    todo.length ? null : h('div', { class: 'grid cols-2' },
       h('div', { class: 'card' }, h('h2', {}, 'Emails per day'),
         out ? h('div', { class: 'bars', role: 'img', 'aria-label': `${num(out)} emails over the last 30 days` }, days.map((x) => {
           const n = (x.sent || 0) + (x.dry || 0);
@@ -62,6 +87,17 @@ export async function homePage() {
         d.recent.length ? h('ul', { class: 'plain timeline' }, d.recent.map((e) => h('li', {}, h('span', { class: 'ic' }, '•'),
           h('span', {}, h('a', { href: link('people/' + e.profile_id) }, pv(e.email)), ' ', pv(e.name, e.value != null ? ` ($${Number(e.value).toFixed(2)})` : '')), h('time', {}, ago(e.ts)))))
           : h('p', { class: 'muted' }, 'When people sign up, open emails or buy, it shows here.'))));
+}
+
+// A shop of made-up people and orders, for recording how-to videos without blurring anything.
+function demoButton() {
+  return h('button', { class: 'btn', onclick: act(async () => {
+    const r = await api('POST', '/api/admin/brands/demo', {});
+    const { loadBrands } = await import('../app.js');
+    await loadBrands();
+    toast('Demo shop made. Everything in it is made up.');
+    location.hash = `#/b/${r.id}/home`;
+  }) }, 'Make a demo shop');
 }
 
 function importBrandButton() {
@@ -90,10 +126,10 @@ export async function brandsPage() {
   }
   if (!brands.length) {
     return h('div', { class: 'stack' }, pagehead('Welcome to Own Your Email', 'Start by adding the first business you send email for. It takes a minute.'),
-      h('div', { class: 'card' }, empty('Add your first brand', 'A brand is one business: its own subscribers, emails, colors and From address. It starts in test mode, so nothing reaches a customer until you say so.', h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'btn primary', onclick: newBrandDialog }, icon('plus'), 'Add your first brand'), importBrandButton()))));
+      h('div', { class: 'card' }, empty('Add your first brand', 'A brand is one business: its own subscribers, emails, colors and From address. It starts in test mode, so nothing reaches a customer until you say so.', h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'btn primary', onclick: newBrandDialog }, icon('plus'), 'Add your first brand'), ...(owner ? [demoButton()] : []), importBrandButton()))));
   }
   return h('div', { class: 'stack' },
-    pagehead('All brands', 'Each one keeps its own people, emails and sending address.', ...(owner ? [importBrandButton()] : []), ...(adds ? [h('button', { class: 'btn primary', onclick: newBrandDialog }, icon('plus'), 'Add a brand')] : [])),
+    pagehead('All brands', 'Each one keeps its own people, emails and sending address.', ...(owner ? [demoButton(), importBrandButton()] : []), ...(adds ? [h('button', { class: 'btn primary', onclick: newBrandDialog }, icon('plus'), 'Add a brand')] : [])),
     h('div', { class: 'grid brandgrid' }, brands.map((b) => h('a', { class: 'card brandcard', href: `#/b/${b.id}/home` },
       h('div', { class: 'row' }, avatar(b), h('div', { class: 'grow' }, h('h2', {}, b.name), h('small', {}, b.from_email || 'No From address yet')), pill(b.live ? 'live' : 'dry', b.live ? 'Live' : 'Test mode')),
       h('div', { class: 'grid cols-3' },

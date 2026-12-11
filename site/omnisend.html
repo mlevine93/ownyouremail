@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An Omnisend alternative for small shops: Own Your Email</title>
+<meta name="description" content="Omnisend Standard is $20 a month at 1,000 contacts and $132 at 10,000. Own Your Email is $9 a month flat with unlimited contacts. See what you'd save in a year.">
+<link rel="canonical" href="https://ownyouremail.io/omnisend-alternative">
+<link rel="stylesheet" href="/landing.css">
+<script src="/landing.js"></script>
+<script src="/klaviyo.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap top-row">
+    <a class="mark" href="/welcome"><span class="mark-icon" aria-hidden="true"></span>Own Your Email</a>
+    <nav aria-label="Site">
+      <a class="hide-sm" href="/welcome#features">Features</a>
+      <a class="hide-sm" href="/welcome#pricing">Pricing</a>
+      <a class="hide-sm" href="/omnisend-alternative" aria-current="page">vs Omnisend</a>
+      <a href="https://github.com/mlevine93/ownyouremail">GitHub</a>
+      <a href="/?signin">Sign in</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero wrap narrow">
+  <p class="eyebrow">Omnisend alternative</p>
+  <h1>One price, <span class="hl">however big your list gets.</span></h1>
+  <!-- Source: omnisend.com/pricing/ and its slider script (Standard 501:20, 4501:81, 9001:132), read 2026-12-11; second source sequenzy.com/pricing/omnisend (2026-10-08). "Pay 3 months upfront (save 30%)": omnisend.com/pricing/ and support.omnisend.com article 3533018, read 2026-12-11. -->
+  <p class="lede">The $11.20 on Omnisend's pricing page is what you pay if you buy three months up front, once. After that, Standard is $20 a month at 1,000 contacts and $132 at 10,000. Own Your Email is $9 a month with unlimited contacts.</p>
+  <p class="actions">
+    <a class="btn" data-start="month" href="mailto:hello@ownyouremail.io?subject=Start%20the%20%249%20plan">Start for $9 a month</a>
+    <a class="btn alt" data-start="year" href="mailto:hello@ownyouremail.io?subject=Move%20me%20over%20from%20Omnisend">Have me move you</a>
+  </p>
+</section>
+
+<section class="wrap narrow" aria-labelledby="calc-h">
+  <h2 id="calc-h">What you'd keep in a year</h2>
+  <div class="calc">
+    <label for="bill">Your Omnisend bill last month, in dollars</label>
+    <div class="field"><span aria-hidden="true">$</span><input id="bill" type="number" inputmode="decimal" min="0" step="0.01" placeholder="81" data-vendor="Omnisend"></div>
+    <output id="result" for="bill" aria-live="polite">Type your bill to see the difference.</output>
+  </div>
+  <p class="fine">The sum uses our $9 monthly plan. The $99 yearly plan includes a move done for you, free for the first 10 shops and $99 once after that. Sending is included: up to 1,000 emails a month from our shared address, and up to 10,000 once you connect your own domain.</p>
+</section>
+
+<section class="wrap" aria-labelledby="cmp-h">
+  <h2 id="cmp-h">Side by side</h2>
+  <div class="table-scroll">
+    <table class="compare">
+      <thead><tr><th scope="col"></th><th scope="col">Omnisend Standard</th><th scope="col">Own Your Email</th></tr></thead>
+      <tbody>
+        <!-- Omnisend: omnisend.com/pricing/, support.omnisend.com articles 2283169 and 3533018, read 2026-12-11. Second source: retainful.com/blog/omnisend-pricing (2026-02-16). -->
+        <tr><th scope="row">Price at 1,000 / 5,000 / 10,000 contacts</th><td>$20 / $81 / $132 a month</td><td>$9 a month at every size</td></tr>
+        <tr><th scope="row">Who you pay for</th><td>Subscribed and non-subscribed contacts. Unsubscribed contacts aren't billed.</td><td>Nobody. Unlimited contacts.</td></tr>
+        <tr><th scope="row">Emails a month</th><td>Up to 12 times your contact count</td><td>10,000 included with your own domain</td></tr>
+        <tr><th scope="row">Text messages</th><td>Not on Standard since May 4, 2026, except for older accounts</td><td>Not on hosted plans yet. Self-hosters can connect their own Twilio account.</td></tr>
+        <tr><th scope="row">Automations</th><td>Yes</td><td>Welcome series, cart reminders, back in stock, thank-you and win-back</td></tr>
+        <tr><th scope="row">Shopify</th><td>Yes</td><td>Yes: subscribe and unsubscribe status, checkouts, orders and products</td></tr>
+        <tr><th scope="row">The code</th><td>Closed</td><td>Open source (AGPL-3.0). Run it on your own server for free if you prefer.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="fine">Omnisend details come from <a href="https://www.omnisend.com/pricing/">omnisend.com/pricing</a> and <a href="https://support.omnisend.com/en/articles/3533018-omnisend-pricing-plans-2026">Omnisend's help article on its 2026 plans</a>, read December 11, 2026. List prices billed monthly. Check them yourself, because prices change.</p>
+</section>
+
+<section class="wrap" aria-labelledby="who-h">
+  <h2 id="who-h">Who should switch, and who shouldn't</h2>
+  <div class="twocol">
+    <article class="card">
+      <h3>A good fit</h3>
+      <ul>
+        <li>A Shopify shop on Omnisend Standard with a few thousand subscribers.</li>
+        <li>You send a welcome series, cart reminders and a campaign or two a month.</li>
+        <li>You want a price that won't change when the list grows.</li>
+      </ul>
+    </article>
+    <article class="card">
+      <h3>Stay where you are for now</h3>
+      <ul>
+        <li>You're on an older Omnisend plan and text customers every week.</li>
+        <li>Your Omnisend bill is under $10 a month.</li>
+        <li>Your list is far past 12,000 people. Email me first.</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<section class="wrap narrow" aria-labelledby="real-h">
+  <div class="proof">
+    <h2 id="real-h">How the move works</h2>
+    <p>Export your contacts from Omnisend as a CSV and import them with each person's consent status. Your unsubscribes and bounces go on the never-email list. Connect Shopify and your customers, orders and products come in on their own. I moved my own shop, Zip's Mailbox Club, onto Own Your Email on December 3, 2026. On the yearly plan, I do your move for you.</p>
+    <p>Mack Levine, <a href="mailto:hello@ownyouremail.io">hello@ownyouremail.io</a></p>
+  </div>
+</section>
+
+<section class="wrap narrow closing" aria-labelledby="go-h">
+  <h2 id="go-h">Keep your list. Keep your price.</h2>
+  <p class="actions">
+    <a class="btn" data-start="month" href="mailto:hello@ownyouremail.io?subject=Start%20the%20%249%20plan">Start for $9 a month</a>
+    <a class="plain" href="/welcome">See everything it does</a>
+  </p>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <p>Made by Mack Levine. <a href="mailto:hello@ownyouremail.io">hello@ownyouremail.io</a></p>
+    <p>
+      <a href="/welcome">Home</a>
+      <a href="/klaviyo-alternative">vs Klaviyo</a>
+      <a href="/mailchimp-alternative">vs Mailchimp</a>
+      <a href="https://github.com/mlevine93/ownyouremail">GitHub</a>
+      <a href="https://github.com/mlevine93/ownyouremail/blob/main/CHANGELOG.md">Changelog</a>
+    </p>
+  </div>
+</footer>
+</body>
+</html>

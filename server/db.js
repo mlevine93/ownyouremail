@@ -285,6 +285,10 @@ export const MIGRATIONS = [
     created_at INTEGER NOT NULL, notified_at INTEGER, UNIQUE(profile_id, product_id, variant_id));
   CREATE INDEX restock_waits_product ON restock_waits(brand_id, product_id);
   `,
+  // A demo shop of made-up people (server/demo.js). It can never leave test mode.
+  `
+  ALTER TABLE brands ADD COLUMN demo INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDb(file = ':memory:') {

@@ -207,6 +207,8 @@ async function deliver(app, msg) {
   let plan;
   try { plan = prepare(app, msg); } catch (e) { plan = { action: 'fail', reason: 'could not build the email: ' + e.message }; }
   const now = app.now();
+  // A demo shop's people are made up: nothing from it ever leaves, test emails included.
+  if (plan.action === 'send' && plan.brand?.demo) plan = { action: 'skip', reason: 'demo shop, nothing is ever sent' };
   if (plan.action === 'hold') {
     db.run(`UPDATE messages SET send_after = ? WHERE id = ? AND status = 'queued'`, plan.until || now + 5 * 60e3, msg.id);
     return 'hold';

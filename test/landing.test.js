@@ -43,16 +43,19 @@ test('the landing page is off unless LANDING turns it on', async () => {
     assert.equal((await on.get('/welcome/shots/people.jpg')).status, 404, 'only the listed pictures');
     assert.equal((await on.get('/welcome/shots/..%2F..%2Fpackage.json')).status, 404);
     // The comparison page: same strict rules, its own script file, and search files only when the page is fully on.
-    const cmp = await on.get('/klaviyo-alternative');
-    assert.equal(cmp.status, 200);
-    const cmpHtml = await cmp.text();
-    assert.doesNotMatch(cmpHtml.replace('<script src="/landing.js"></script>', '').replace('<script src="/klaviyo.js"></script>', ''), /<script|<style| style=| on[a-z]+=/);
-    assert.doesNotMatch(cmpHtml, /\bAI\b/);
+    for (const p of ['/klaviyo-alternative', '/mailchimp-alternative', '/omnisend-alternative']) {
+      const cmp = await on.get(p);
+      assert.equal(cmp.status, 200, p);
+      const cmpHtml = await cmp.text();
+      assert.doesNotMatch(cmpHtml.replace('<script src="/landing.js"></script>', '').replace('<script src="/klaviyo.js"></script>', ''), /<script|<style| style=| on[a-z]+=/, p);
+      assert.doesNotMatch(cmpHtml, /\bAI\b/, p);
+      assert.match(cmpHtml, new RegExp(`<link rel="canonical" href="https://ownyouremail.io${p}">`), p);
+    }
     assert.equal((await on.get('/klaviyo.js')).status, 200);
     const robots = await (await on.get('/robots.txt')).text();
     assert.match(robots, /Sitemap: https:\/\/ownyouremail\.io\/sitemap\.xml/);
     assert.doesNotMatch(robots, /Disallow: \/\s*$/m, 'page styles and scripts stay crawlable');
-    assert.match(await (await on.get('/sitemap.xml')).text(), /klaviyo-alternative/);
+    assert.match(await (await on.get('/sitemap.xml')).text(), /klaviyo-alternative[\s\S]*mailchimp-alternative[\s\S]*omnisend-alternative/);
     assert.match(await (await on.get('/')).text(), /<div id="app"|<body/i, '"/" is still the app');
   } finally { await on.inst.stop(); }
 

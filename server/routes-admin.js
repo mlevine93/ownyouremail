@@ -23,6 +23,7 @@ import { RECIPES } from './recipes.js';
 import { brandRevenue } from './revenue.js';
 const SHOPIFY_EVENTS = ['Placed Order', 'Started Checkout'];
 import { exportBrand, importBrand } from './portable.js';
+import { makeDemoShop } from './demo.js';
 import { canSeeBrand, grantBrand } from './accounts.js';
 import { canAddBrand, isHostedCustomer, ownBrand, brandSuspended } from './hosted.js';
 import { managedOn, sharedOn, sharedAddress, sharedConfig, sharedPause, limitFor, listDomains, sendingDomain, createDomain, getDomain, verifyDomain, deleteDomain, sentThisMonth } from './managed.js';
@@ -144,6 +145,7 @@ export function adminRoutes(r, app) {
     audit(brand.id, 'brand.export');
     return null;
   });
+  r.post(`${A}/brands/demo`, ({ user }) => { const out = makeDemoShop(app); grantBrand(app, user, out.id); return out; }, { owner: true });
   r.post(`${A}/brands/import`, ({ body, user }) => { const out = importBrand(app, body); grantBrand(app, user, out.id); return out; }, { big: true, owner: true });
 
   r.patch(B, ({ brand, body }) => {
@@ -243,6 +245,7 @@ export function adminRoutes(r, app) {
     if (next.provider === 'none' && next.sms_provider === 'none') { if (brand.live) audit(brand.id, 'brand.test_mode', 'no sending service left'); next.live = 0; }
     if (body.live != null) {
       if (body.live) {
+        if (brand.demo) fail(400, 'This is a demo shop full of made-up people, so it stays in test mode.');
         if (brandSuspended(app, brand.id)) fail(402, 'This plan has ended, so the brand stays in test mode. Email hello@ownyouremail.io to start it again.');
         if (next.provider === 'none' && next.sms_provider === 'none') fail(400, 'Connect a sending service before going live.');
         if (next.provider !== 'none' && !next.from_email) fail(400, 'Add a From address before going live.');
@@ -314,7 +317,7 @@ export function adminRoutes(r, app) {
     const now = app.now();
     const since = now - 30 * DAY;
     const m = db.get(
-      `SELECT SUM(status = 'sent') AS sent, SUM(status = 'dry') AS dry, SUM(status = 'queued') AS queued, SUM(status = 'failed') AS failed, SUM(status = 'skipped') AS skipped,
+      `SELECT SUM(status = 'sent') AS sent, SUM(status = 'sent' AND channel = 'email') AS sent_email, SUM(status = 'dry') AS dry, SUM(status = 'queued') AS queued, SUM(status = 'failed') AS failed, SUM(status = 'skipped') AS skipped,
               SUM(status = 'sent' AND opened_at IS NOT NULL) AS opened, SUM(status = 'sent' AND clicked_at IS NOT NULL) AS clicked
          FROM messages WHERE brand_id = ? AND created_at >= ? AND kind != 'test'`, brand.id, since);
     const p = db.get(`SELECT COUNT(*) AS total, SUM(status = 'subscribed') AS subscribed, SUM(created_at >= ?) AS fresh FROM profiles WHERE brand_id = ?`, since, brand.id);
@@ -324,6 +327,15 @@ export function adminRoutes(r, app) {
          FROM messages WHERE brand_id = ? AND COALESCE(sent_at, created_at) >= ? AND kind != 'test' AND status IN ('sent','dry') GROUP BY day ORDER BY day`, brand.id, since);
     const recent = db.all(
       `SELECT e.name, e.ts, e.value, p.email, p.id AS profile_id FROM events e JOIN profiles p ON p.id = e.profile_id WHERE e.brand_id = ? ORDER BY e.ts DESC, e.id DESC LIMIT 12`, brand.id);
+    // What owners ask first: money from email each day, list growth each day, and which emails earned the most.
+    const firstDay = (Math.floor(now / DAY) - 29) * DAY; // the 30 calendar days the charts draw
+    const moneyDaily = db.all(`SELECT CAST(ts / 86400000 AS INTEGER) AS day, SUM(value) AS revenue, COUNT(*) AS orders FROM order_credits WHERE brand_id = ? AND ts >= ? GROUP BY day`, brand.id, firstDay);
+    // By the day they said yes to email, counting people still subscribed.
+    const joinDaily = db.all(`SELECT CAST(consent_at / 86400000 AS INTEGER) AS day, COUNT(*) AS n FROM profiles WHERE brand_id = ? AND consent_at >= ? AND status = 'subscribed' GROUP BY day`, brand.id, firstDay);
+    const top = db.all(
+      `SELECT o.campaign_id, o.flow_id, COALESCE(c.name, f.name, '') AS name, SUM(o.value) AS revenue, COUNT(*) AS orders
+         FROM order_credits o LEFT JOIN campaigns c ON c.id = o.campaign_id LEFT JOIN flows f ON f.id = o.flow_id
+        WHERE o.brand_id = ? AND o.ts >= ? GROUP BY o.campaign_id, o.flow_id ORDER BY revenue DESC LIMIT 5`, brand.id, since);
     const counts = {
       lists: db.get('SELECT COUNT(*) AS n FROM lists WHERE brand_id = ?', brand.id).n,
       flows: db.get('SELECT COUNT(*) AS n FROM flows WHERE brand_id = ?', brand.id).n,
@@ -334,7 +346,7 @@ export function adminRoutes(r, app) {
       approved_campaigns: db.get('SELECT COUNT(*) AS n FROM campaigns WHERE brand_id = ? AND approved_at IS NOT NULL', brand.id).n,
     };
     return {
-      messages: m, people: p, unsubscribed: unsub, daily, recent, counts, today: Math.floor(now / DAY), money: brandRevenue(app, brand.id, since),
+      messages: m, people: p, unsubscribed: unsub, daily, recent, counts, money_daily: moneyDaily, join_daily: joinDaily, top, today: Math.floor(now / DAY), money: brandRevenue(app, brand.id, since),
       checklist: [
         { key: 'identity', done: !!(brand.from_email && brand.postal_address), label: 'Add your From address and postal address', to: 'settings' },
         { key: 'people', done: p.total > 0, label: 'Bring in your people', to: 'people' },
