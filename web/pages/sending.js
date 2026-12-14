@@ -142,9 +142,18 @@ export async function campaignPage(id) {
     return (other ? ` ${num(other)} more are in this audience but ${sms ? 'have not agreed to texts or have no mobile number' : 'are not subscribed'}, so they are left out.` : '')
       + (quiet ? ` ${num(quiet)} who never open ${quiet === 1 ? 'is' : 'are'} left out.` : '');
   };
-  const countEl = h('div', { class: 'note' }, pv(`${people(d.audience.eligible)} would get this.` + leftOut(d.audience)));
+  // The count opens into the actual names and addresses this selection reaches.
+  const countEl = h('details', { class: 'note' });
+  const drawCount = (a) => {
+    const who = a.who || [];
+    fill(countEl, h('summary', { style: { cursor: who.length ? 'pointer' : 'default' } }, pv(`${people(a.eligible)} would get this.` + leftOut(a)), who.length ? ' See who' : null),
+      who.length ? h('ul', { class: 'stack', style: { gap: '2px', margin: '10px 0 0', paddingLeft: '18px', maxHeight: '320px', overflowY: 'auto' } },
+        who.map((p) => h('li', {}, pv(p.name ? `${p.name} · ` : '', sms ? (p.phone || p.email) : p.email)))) : null,
+      a.eligible > who.length ? h('small', {}, pv(`Showing the first ${num(who.length)}. All ${num(a.eligible)} get it.`)) : null);
+  };
+  drawCount(d.audience);
   let t;
-  const recount = () => { clearTimeout(t); t = setTimeout(async () => { try { await save(); const r = await api('GET', B('/campaigns/' + id)); d.audience = r.audience; drawAbNote(); countEl.replaceChildren(pv(`${people(r.audience.eligible)} would get this.` + leftOut(r.audience))); } catch (e) { countEl.textContent = e.message; } }, 300); };
+  const recount = () => { clearTimeout(t); t = setTimeout(async () => { try { await save(); const r = await api('GET', B('/campaigns/' + id)); d.audience = r.audience; drawAbNote(); drawCount(r.audience); } catch (e) { countEl.textContent = e.message; } }, 300); };
   const toggle = (key, idv) => (on) => { aud[key] = on ? [...new Set([...aud[key], idv])] : aud[key].filter((x) => x !== idv); recount(); };
   const group = (title, key, items) => (items.length ? h('div', { class: 'stack', style: { gap: '6px' } }, h('h3', {}, title), items.map((x) => check([x.name, x.subscribed != null ? pv(sms ? ` (${num(x.sms_subscribed)} agreed to texts)` : ` (${num(x.subscribed)} subscribed)`) : null], aud[key].includes(x.id), toggle(key, x.id)))) : null);
 

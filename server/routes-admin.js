@@ -813,7 +813,10 @@ export function adminRoutes(r, app) {
     const c = own('campaigns', params.id, brand.id);
     const aud = audienceProfiles(app, brand.id, c.audience, c.channel);
     const pause = sendingPause(app, brand.id, c.channel === 'sms' ? 'sms' : 'email');
-    return { campaign: campaignOut(c), stats: campaignStats(app, c.id), audience: { eligible: aud.eligible.length, total: aud.total, left_out: aud.left_out, unengaged: aud.unengaged },
+    // shortcut: the list shows the first 500 by email, the count is always exact; page it if audiences that big need browsing.
+    const who = [...aud.eligible].sort((a, b) => String(a.email).localeCompare(String(b.email))).slice(0, 500)
+      .map((p) => ({ id: p.id, name: [p.first_name, p.last_name].filter(Boolean).join(' '), email: p.email, phone: c.channel === 'sms' ? p.phone : undefined }));
+    return { campaign: campaignOut(c), stats: campaignStats(app, c.id), audience: { eligible: aud.eligible.length, total: aud.total, left_out: aud.left_out, unengaged: aud.unengaged, who },
       paused: pause ? { until: pause.until, reason: pause.reason } : null,
       send_paused: db.get('SELECT send_paused FROM brands WHERE id = ?', brand.id).send_paused };
   });
