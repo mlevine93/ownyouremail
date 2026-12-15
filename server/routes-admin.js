@@ -26,7 +26,7 @@ import { exportBrand, importBrand } from './portable.js';
 import { makeDemoShop } from './demo.js';
 import { canSeeBrand, grantBrand } from './accounts.js';
 import { canAddBrand, isHostedCustomer, ownBrand, brandSuspended } from './hosted.js';
-import { managedOn, sharedOn, sharedAddress, sharedConfig, sharedPause, limitFor, listDomains, sendingDomain, createDomain, getDomain, verifyDomain, deleteDomain, sentThisMonth } from './managed.js';
+import { managedOn, sharedOn, sharedAddress, sharedConfig, sharedPause, limitFor, listDomains, sendingDomain, createDomain, getDomain, verifyDomain, deleteDomain, sentThisMonth, accountSentThisMonth } from './managed.js';
 import { backupsDir, listBackups, runBackupInBackground, backupKeep, sendNewestBackup, backupLinkInfo, createBackupLink, cancelBackupLink } from './backup.js';
 
 const DAY = 86400e3;
@@ -52,7 +52,7 @@ function brandOut(app, b) {
     provider_config: shown, has_secret: secretKeys.some((k) => !!cfg[k]), has_webhook_secret: !!cfg.webhook_secret,
     bounce_reports: reportsStatus(app, b, cfg),
     webhook_url: `${app.cfg.publicUrl}/hooks/${b.provider === 'none' || b.provider === 'managed' ? 'resend' : b.provider}/${b.public_key}`,
-    ...(b.provider === 'managed' ? { managed_usage: { sent: sentThisMonth(app, b.id), limit: limitFor(app, app.secrets.decrypt(b.provider_config)) } } : {}),
+    ...(b.provider === 'managed' ? { managed_usage: (({ shared }) => ({ sent: shared ? sentThisMonth(app, b.id) : accountSentThisMonth(app, b.id), limit: limitFor(app, { shared }) }))(app.secrets.decrypt(b.provider_config) || {}) } : {}),
     ...smsOut(app, b),
   };
 }
@@ -568,7 +568,7 @@ export function adminRoutes(r, app) {
     const d = await getDomain(app, cfg.domain_id);
     const next = { ...cfg, status: d.status, records: d.records };
     saveIfSame(brand.id, cfg.domain_id, next);
-    return { ...managedState(next), limit: app.cfg.managed.limit, sent_this_month: sentThisMonth(app, brand.id) };
+    return { ...managedState(next), limit: app.cfg.managed.limit, sent_this_month: accountSentThisMonth(app, brand.id) };
   });
   // A paused brand stays on the shared address until the owner resumes it, so switching away and back cannot clear a pause.
   const PAUSED_TEXT = 'Sending is paused for review. Ask the owner of this Own Your Email to resume it first.';

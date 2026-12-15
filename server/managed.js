@@ -16,7 +16,7 @@ const apiBase = (app) => String(app.cfg.managed.api || 'https://api.resend.com')
 export function managedConfig(env) {
   const key = String(env.MANAGED_RESEND_KEY || '').trim();
   if (!key) return null;
-  const limit = env.MANAGED_MONTHLY_LIMIT === undefined || env.MANAGED_MONTHLY_LIMIT === '' ? 10000 : Math.max(0, Math.floor(Number(env.MANAGED_MONTHLY_LIMIT) || 0));
+  const limit = env.MANAGED_MONTHLY_LIMIT === undefined || env.MANAGED_MONTHLY_LIMIT === '' ? 20000 : Math.max(0, Math.floor(Number(env.MANAGED_MONTHLY_LIMIT) || 0));
   // The shared address: a domain the install owns and has verified on its own sending account, so a brand can send
   // the minute it is created, from <brand>@<shared domain>, with no DNS of its own. Off unless MANAGED_SHARED_DOMAIN is set.
   const shared = String(env.MANAGED_SHARED_DOMAIN || '').trim().toLowerCase().replace(/\.$/, '');
@@ -92,9 +92,13 @@ export async function deleteDomain(app, id) {
 export const monthStart = (now) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
 export const nextMonthStart = (now) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
 // Emails still on their way count too, so two sends racing for the last email of the month cannot both go.
-export const sentThisMonth = (app, brandId) => app.db.get(
-  `SELECT COUNT(*) AS n FROM messages WHERE brand_id = ? AND channel = 'email' AND ((provider = 'managed' AND status = 'sent' AND sent_at >= ?) OR status = 'sending')`, brandId, monthStart(app.now())).n;
-export const usedUpText = (limit) => `This month's ${limit.toLocaleString('en-US')} included emails are used up. Sending resumes on the 1st.`;
+const COUNTED = `channel = 'email' AND ((provider = 'managed' AND status = 'sent' AND sent_at >= ?) OR status = 'sending')`;
+export const sentThisMonth = (app, brandId) => app.db.get(`SELECT COUNT(*) AS n FROM messages WHERE brand_id = ? AND ${COUNTED}`, brandId, monthStart(app.now())).n;
+// The plan's allowance is shared by every brand on one hosted account; a brand outside any hosted account counts alone.
+export const accountSentThisMonth = (app, brandId) => app.db.get(
+  `SELECT COUNT(*) AS n FROM messages WHERE brand_id IN (SELECT ? UNION SELECT brand_id FROM hosted_brands WHERE account_id = (SELECT account_id FROM hosted_brands WHERE brand_id = ?)) AND ${COUNTED}`,
+  brandId, brandId, monthStart(app.now())).n;
+export const usedUpText = (limit, account = true) => `This month's ${limit.toLocaleString('en-US')} included emails${account ? ' (shared by all your brands)' : ''} are used up. Sending resumes on the 1st.`;
 
 // Can this brand send through the included service right now? Returns null, or { reason, until } to wait, or { reason, fail }.
 export function managedBlock(app, brand, cfg) {
@@ -106,14 +110,16 @@ export function managedBlock(app, brand, cfg) {
     const paused = sharedPause(app, brand.id, cfg);
     if (paused) return { reason: paused, until: app.now() + 6 * 3600e3 };
     const sl = limitFor(app, cfg);
-    if (sl && sentThisMonth(app, brand.id) >= sl) return { reason: usedUpText(sl), until: nextMonthStart(app.now()) };
+    if (sl && sentThisMonth(app, brand.id) >= sl) return { reason: usedUpText(sl, false), until: nextMonthStart(app.now()) };
+    const al = app.cfg.managed.limit;
+    if (al && accountSentThisMonth(app, brand.id) >= al) return { reason: usedUpText(al), until: nextMonthStart(app.now()) };
     return null;
   }
   if (!cfg.domain_id || cfg.status !== 'verified') return { reason: 'Your sending domain is not verified yet. Add the DNS records shown in Settings, then press "Check again".', until: app.now() + 15 * 60e3 };
   const fromDomain = String(brand.from_email || '').toLowerCase().split('@')[1] || '';
   if (fromDomain !== String(cfg.domain || '').toLowerCase()) return { reason: `Your From address must end in @${cfg.domain} to use included sending. Change it in Settings.`, until: app.now() + 15 * 60e3 };
   const limit = app.cfg.managed.limit;
-  if (limit && sentThisMonth(app, brand.id) >= limit) return { reason: usedUpText(limit), until: nextMonthStart(app.now()) };
+  if (limit && accountSentThisMonth(app, brand.id) >= limit) return { reason: usedUpText(limit), until: nextMonthStart(app.now()) };
   return null;
 }
 

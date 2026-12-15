@@ -233,7 +233,7 @@ When the app is told to stop, it finishes the message it is in the middle of sen
 | `APP_SECRET` | Optional. If unset, one is made and kept in the data folder |
 | `MANAGED_RESEND_KEY` | Optional. A full-access Resend key held by whoever runs this copy. When set, brands can pick included sending and never need their own Resend account. Leave unset when self-hosting for yourself. See [SENDING.md](SENDING.md#included-sending-hosted-copies) |
 | `MANAGED_WEBHOOK_SECRET` | The `whsec_` signing secret of one Resend webhook pointed at `https://<your address>/hooks/resend-managed`, so bounces and spam reports from included sending reach the right brand |
-| `MANAGED_MONTHLY_LIMIT` | Emails each brand may send through included sending per calendar month (UTC). Default 10000; `0` means no cap |
+| `MANAGED_MONTHLY_LIMIT` | Emails each hosted account may send through included sending per calendar month (UTC), shared by all its brands; a brand outside a hosted account counts alone. Default 20000; `0` means no cap |
 | `MANAGED_REGION` | Resend region for new sending domains. Default `us-east-1` |
 | `MANAGED_SHARED_DOMAIN` | Optional. A subdomain you own, such as `send.example.com`, verified once on the `MANAGED_RESEND_KEY` account (Settings has an owner-only setup that shows the records). When set, every new brand sends at once from `<brand>@<this domain>` with its own name on the email and replies going to its maker, with no DNS of its own |
 | `MANAGED_SHARED_LIMIT` | Emails each brand may send per month from the shared address. Default 1000; `0` means no cap. A brand whose bounces pass 5% or spam reports pass 0.3% (after 50 emails in 30 days) is paused until the owner resumes it |

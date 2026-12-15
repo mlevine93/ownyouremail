@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+**Included sending: 20,000 emails a month, shared by the account**
+- The included monthly allowance is now 20,000 emails (`MANAGED_MONTHLY_LIMIT`, was 10,000), counted across every brand on one hosted account instead of per brand. A brand that is not part of a hosted account counts alone, as before. The shared address keeps its own 1,000 a month per brand.
+
 ## 0.15.0 (2026-12-10)
 
 **Add a person from a connected app, and connect with a key**

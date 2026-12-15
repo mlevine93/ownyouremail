@@ -185,7 +185,7 @@ test('the monthly allowance pauses sending at the limit and resumes on the 1st',
     assert.equal(t.fake.emails.length, 2);
     const waiting = t.app.db.get(`SELECT status, reason, send_after FROM messages WHERE to_email = 'p3@x.test'`);
     assert.equal(waiting.status, 'queued');
-    assert.match(waiting.reason, /This month's 2 included emails are used up\. Sending resumes on the 1st\./);
+    assert.match(waiting.reason, /This month's 2 included emails \(shared by all your brands\) are used up\. Sending resumes on the 1st\./);
     assert.equal(waiting.send_after, Date.UTC(2026, 1, 1));
     const brand = (await t.call('GET', '/api/admin/brands')).body.brands.find((x) => x.id === t.a);
     assert.deepEqual(brand.managed_usage, { sent: 2, limit: 2 });
@@ -197,6 +197,28 @@ test('the monthly allowance pauses sending at the limit and resumes on the 1st',
     await tickSender(t.app);
     assert.equal(t.fake.emails.length, 3);
     assert.equal(t.app.db.get(`SELECT status FROM messages WHERE to_email = 'p3@x.test'`).status, 'sent');
+  } finally { await t.close(); }
+});
+
+test('brands on one hosted account share the monthly allowance', async () => {
+  const t = await setup({ limit: 2 });
+  try {
+    const acct = t.app.db.insert(`INSERT INTO hosted_accounts(session_id, status, created_at) VALUES('cs_test_1', 'active', ?)`, t.now());
+    for (const id of [t.a, t.b]) t.app.db.run('INSERT INTO hosted_brands(brand_id, account_id) VALUES(?,?)', id, acct);
+    for (const [id, slug] of [[t.a, 'acme'], [t.b, 'bolt']]) {
+      await t.call('POST', `/api/admin/b/${id}/managed-domain`, { address: `hello@mail.${slug}.test` });
+      await t.call('POST', `/api/admin/b/${id}/managed-domain/verify`, {});
+      await t.call('PATCH', `/api/admin/b/${id}`, { live: true });
+    }
+    queueFor(t, t.a, 'a1@x.test');
+    await tickSender(t.app);
+    queueFor(t, t.b, 'b1@x.test');
+    queueFor(t, t.b, 'b2@x.test');
+    await tickSender(t.app); await tickSender(t.app);
+    assert.equal(t.fake.emails.length, 2, 'one from each brand, then the shared allowance is used up');
+    assert.match(t.app.db.get(`SELECT reason FROM messages WHERE status = 'queued'`).reason, /2 included emails \(shared by all your brands\) are used up/);
+    const usage = (await t.call('GET', '/api/admin/brands')).body.brands.find((x) => x.id === t.b).managed_usage;
+    assert.deepEqual(usage, { sent: 2, limit: 2 });
   } finally { await t.close(); }
 });
 
