@@ -1,0 +1,64 @@
+{
+  "contract": "own-your-replies",
+  "version": 1,
+  "note": "Shared by value between Own Your Email (docs/contracts/replies-v1.json) and Own Your Post (docs/contracts/replies-v1.json). Both test suites read their own copy; keep the two files identical. Every value here is synthetic.",
+  "signing": {
+    "headers": {
+      "key": "x-oyr-key",
+      "timestamp": "x-oyr-timestamp",
+      "nonce": "x-oyr-nonce",
+      "signature": "x-oyr-signature"
+    },
+    "canonical": "OYR1\\n<METHOD>\\n<PATH without query>\\n<timestamp ms>\\n<nonce>\\n<sha256 hex of the raw body bytes, empty body included>",
+    "algorithm": "base64url(HMAC-SHA256(key = base64url-decoded grant secret, message = canonical))",
+    "max_clock_skew_ms": 300000,
+    "nonce_pattern": "^[A-Za-z0-9_-]{16,64}$",
+    "vector": {
+      "secret": "dGVzdC1vbmx5LXNlY3JldC1ub3QtcmVhbC0wMDAwMDA",
+      "method": "POST",
+      "path": "/api/replies/v1/campaigns",
+      "timestamp": 1767225600000,
+      "nonce": "n0nce-fixture-000001",
+      "body": "{\"destination_id\":\"tgt_00000000-0000-4000-8000-000000000001\",\"revision\":1,\"idempotency_key\":\"post-target-1-rev-1\",\"name\":\"Cookie menu\",\"offer\":{\"title\":\"This week's cookie menu\",\"body\":\"Brown butter chocolate chip\\nOatmeal raisin\",\"resource_url\":\"\",\"signup_text\":\"Email me Jack's Cookies pickup dates.\"}}",
+      "body_sha256": "e66a5c59f143fb5ed1e95f08d2583409f958ea3a2a0f15f93668d1e85fc9e4f8",
+      "signature": "MK3ZqygfKW3r6ec0Rzfoy4V5Fl_mRvW-kShXR4dQA4c"
+    }
+  },
+  "endpoints": {
+    "pair": {
+      "method": "POST", "path": "/api/replies/v1/pair", "signed": false,
+      "request": { "code": "oyrp_<one-time code shown in Own Your Email>", "peer": { "origin": "http://localhost:3111", "workspace_id": "00000000-0000-4000-8000-000000000004", "workspace_name": "Jack's Cookies" } },
+      "response": { "contract_version": 1, "grant": { "key_id": "oyrk_<id>", "secret": "<base64url, shown once>", "status": "pending", "brand": { "name": "Jack's Cookies" }, "list": { "name": "Cookie club" } } },
+      "errors": { "400": "invalid", "404": "invalid_code (unknown, used or expired: all answer the same)" }
+    },
+    "grant_read": { "method": "GET", "path": "/api/replies/v1/grant", "signed": true, "response": { "grant": { "status": "pending|active", "brand": { "name": "Jack's Cookies" }, "list": { "name": "Cookie club" } } } },
+    "grant_confirm": { "method": "POST", "path": "/api/replies/v1/grant/confirm", "signed": true, "request": {}, "response": { "grant": { "status": "active", "brand": { "name": "Jack's Cookies" }, "list": { "name": "Cookie club" } } } },
+    "grant_revoke": { "method": "DELETE", "path": "/api/replies/v1/grant", "signed": true, "response": { "grant": { "status": "revoked" } } },
+    "campaign_provision": {
+      "method": "POST", "path": "/api/replies/v1/campaigns", "signed": true,
+      "request": { "destination_id": "<post target id>", "revision": 1, "idempotency_key": "<stable per destination and revision>", "name": "Cookie menu", "offer": { "title": "This week's cookie menu", "body": "plain text, up to 4000 characters", "resource_url": "https://... or empty", "signup_text": "Email me Jack's Cookies pickup dates.", "signup": true } },
+      "response": { "campaign": { "ref": "oyrc_<opaque>", "status": "active", "revision": 1, "destination_id": "<post target id>", "offer_url": "http://localhost:4455/r/<opaque random token>" }, "created": true },
+      "rules": [
+        "The same idempotency_key with the same request returns the same campaign with created=false.",
+        "The same idempotency_key with a different request fails 409 idempotency_conflict.",
+        "A second key for the same destination_id and revision fails 409 revision_exists.",
+        "The brand and list come only from the grant, never from the request."
+      ]
+    },
+    "campaign_read": {
+      "method": "GET", "path": "/api/replies/v1/campaigns/<ref>", "signed": true,
+      "response": { "campaign": { "ref": "oyrc_<opaque>", "status": "active|paused|archived", "revision": 1, "destination_id": "<post target id>", "offer_url": "<url>" },
+        "summary": { "metric_version": 1, "as_of": "<ISO time>", "status": "active", "new_confirmed": 1, "returning_confirmed": 1, "new_still_subscribed": 1, "waiting_for_confirmation": 1 } },
+      "rules": ["A ref made under another grant answers 404 not_found, exactly like a ref that does not exist."]
+    },
+    "campaign_status": { "method": "POST", "path": "/api/replies/v1/campaigns/<ref>/status", "signed": true, "request": { "status": "active|paused|archived" }, "errors": { "409": "archived (cannot be switched back on)", "403": "revoked" } }
+  },
+  "error_shape": { "error": { "code": "unauthorized|stale|replayed|revoked|not_confirmed|not_found|invalid|idempotency_conflict|revision_exists|archived|invalid_code", "message": "plain words" } },
+  "metrics": {
+    "metric_version": 1,
+    "new_confirmed": "People whose first-ever verified move to marketing-subscribed for this brand came through this offer's confirmation button.",
+    "returning_confirmed": "People already subscribed to this brand who pressed this offer's confirmation button. Counted once per offer.",
+    "new_still_subscribed": "Of new_confirmed, how many are subscribed right now.",
+    "waiting_for_confirmation": "Sign-ups whose confirmation email has not been pressed and has not expired. Not a subscriber count."
+  }
+}

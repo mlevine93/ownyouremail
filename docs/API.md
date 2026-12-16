@@ -108,3 +108,9 @@ The backup calls below are not part of the website API. They need the owner to b
 | `DELETE /api/admin/backups/link` | Cancels the backup link. Answers `{ "ok": true }` |
 
 `GET /backup/latest.tar.gz` with the header `Authorization: Bearer <secret>` needs no sign-in: the secret is the permission, and it travels in a header so it is not written to request logs. It answers the same file as the owner's download. A wrong, replaced, cancelled or missing secret answers 404, the same as an unknown address. Limit: 6 tries an hour per address.
+
+## Own Your Replies
+
+The signed API that Own Your Post uses to make offer pages (`/api/replies/v1`) is described in
+[REPLIES.md](REPLIES.md), with the shared contract and a worked signing example in
+[contracts/replies-v1.json](contracts/replies-v1.json). It does not use API keys from this page.

@@ -18,6 +18,7 @@ import { tickBackup, lastBackupAt } from './backup.js';
 import { managedConfig } from './managed.js';
 import { shopifyRoutes, tickShopify } from './shopify.js';
 import { connectorRoutes } from './connector.js';
+import { repliesApiRoutes, repliesPublicRoutes, pruneReplies } from './replies.js';
 import { hostedConfig, hostedRoutes, tickHosted, isSuspended, isHostedCustomer, canAddBrand, ownsBrand } from './hosted.js';
 
 // Sign-in problems are logged by a short fingerprint of the address, so the log holds no email addresses.
@@ -211,6 +212,8 @@ export function createApp(cfg, overrides = {}) {
 
   accountRoutes(router, app, { startSession, password });
   publicRoutes(router, app);
+  repliesPublicRoutes(router, app);
+  repliesApiRoutes(router, app);
   adminRoutes(router, app);
   shopifyRoutes(router, app, { sendHtml });
   hostedRoutes(router, app, { sendHtml });
@@ -292,7 +295,7 @@ export function createApp(cfg, overrides = {}) {
   const server = http.createServer((req, res) => {
     handle(req, res).catch((e) => {
       const status = e instanceof HttpError || Number.isInteger(e.status) ? e.status : 500;
-      if (status >= 500) app.log('request failed', req.method, (() => { try { return new URL(req.url, 'http://x').pathname; } catch { return '[bad path]'; } })().replace(/\/(api\/invite|api\/v1\/forms|backup|u|c|t\/o|t\/c|f)\/[^/]+/, '/$1/[hidden]'), e.stack || e.message);
+      if (status >= 500) app.log('request failed', req.method, (() => { try { return new URL(req.url, 'http://x').pathname; } catch { return '[bad path]'; } })().replace(/\/(api\/invite|api\/v1\/forms|backup|u|c|t\/o|t\/c|f|r|rc|api\/replies\/v1\/campaigns)\/[^/]+/, '/$1/[hidden]'), e.stack || e.message);
       if (!res.headersSent) sendJson(res, status, { error: status >= 500 ? 'Something went wrong on our side.' : e.message });
       else res.end();
     });
@@ -315,7 +318,7 @@ export function createApp(cfg, overrides = {}) {
       await job('campaigns', () => tickCampaigns(app));
       await job('automations', () => tickFlows(app));
       await job('sending', () => tickSender(app));
-      await job('clean-up', () => pruneBodies(app));
+      await job('clean-up', () => { pruneBodies(app); pruneReplies(app); });
       await job('backup', () => tickBackup(app, { background: true }));
       await job('shopify', () => tickShopify(app));
       tickHosted(app).catch((e) => app.log('hosted check failed', e.message));

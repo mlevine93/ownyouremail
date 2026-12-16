@@ -23,6 +23,7 @@ import { RECIPES } from './recipes.js';
 import { brandRevenue } from './revenue.js';
 const SHOPIFY_EVENTS = ['Placed Order', 'Started Checkout'];
 import { exportBrand, importBrand } from './portable.js';
+import { repliesAdminRoutes } from './replies.js';
 import { makeDemoShop } from './demo.js';
 import { canSeeBrand, grantBrand } from './accounts.js';
 import { canAddBrand, isHostedCustomer, ownBrand, brandSuspended } from './hosted.js';
@@ -1085,6 +1086,8 @@ export function adminRoutes(r, app) {
     return { ok: true };
   });
   r.delete(`${B}/forms/:id`, ({ brand, params }) => { db.run('DELETE FROM forms WHERE id = ?', own('forms', params.id, brand.id).id); return { ok: true }; });
+  // ---- Own Your Replies: connections from Own Your Post and their offer pages (replies.js) ----
+  repliesAdminRoutes(r, app, B);
 
   r.get(`${B}/audit`, ({ brand }) => ({ rows: db.all('SELECT action, detail, ts FROM audit WHERE brand_id = ? ORDER BY id DESC LIMIT 100', brand.id) }));
 
