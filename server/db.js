@@ -289,6 +289,41 @@ export const MIGRATIONS = [
   `
   ALTER TABLE brands ADD COLUMN demo INTEGER NOT NULL DEFAULT 0;
   `,
+  // Own Your Replies (server/replies.js, docs/REPLIES.md): connections from Own Your Post, offer pages, double opt-in
+  // attempts and the credit each confirmed sign-up gives one offer. Codes, tokens and nonces are stored as hashes or
+  // sealed. A person is "new" to a brand once, ever (reply_credits_new_once); an offer counts a person once.
+  `
+  CREATE TABLE reply_pair_codes(id INTEGER PRIMARY KEY AUTOINCREMENT, code_hash TEXT UNIQUE NOT NULL,
+    brand_id INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE, list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+    run_automations INTEGER NOT NULL DEFAULT 0, created_by INTEGER, expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL);
+  CREATE TABLE reply_grants(id INTEGER PRIMARY KEY AUTOINCREMENT, key_id TEXT UNIQUE NOT NULL, secret TEXT NOT NULL DEFAULT '',
+    brand_id INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE, list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+    run_automations INTEGER NOT NULL DEFAULT 0, peer_origin TEXT NOT NULL, peer_workspace_id TEXT NOT NULL, peer_name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending', created_by INTEGER, created_at INTEGER NOT NULL, confirmed_at INTEGER, revoked_at INTEGER, last_used_at INTEGER);
+  CREATE INDEX reply_grants_brand ON reply_grants(brand_id);
+  CREATE TABLE reply_nonces(grant_id INTEGER NOT NULL REFERENCES reply_grants(id) ON DELETE CASCADE, nonce TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(grant_id, nonce));
+  CREATE INDEX reply_nonces_ts ON reply_nonces(ts);
+  CREATE TABLE reply_campaigns(id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT UNIQUE NOT NULL, public_token TEXT UNIQUE NOT NULL,
+    grant_id INTEGER NOT NULL REFERENCES reply_grants(id) ON DELETE CASCADE, brand_id INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+    list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE, destination_id TEXT NOT NULL, revision INTEGER NOT NULL,
+    idem_key TEXT NOT NULL, request_digest TEXT NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+    resource_url TEXT NOT NULL DEFAULT '', signup_text TEXT NOT NULL DEFAULT '', signup_on INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    UNIQUE(grant_id, idem_key), UNIQUE(grant_id, destination_id, revision));
+  CREATE INDEX reply_campaigns_brand ON reply_campaigns(brand_id, id);
+  CREATE TABLE reply_attempts(id INTEGER PRIMARY KEY AUTOINCREMENT, campaign_id INTEGER NOT NULL REFERENCES reply_campaigns(id) ON DELETE CASCADE,
+    brand_id INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE, list_id INTEGER NOT NULL,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, token_hash TEXT UNIQUE NOT NULL,
+    consent_text TEXT NOT NULL, consent_version TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, confirmed_at INTEGER);
+  CREATE INDEX reply_attempts_campaign ON reply_attempts(campaign_id, status);
+  CREATE INDEX reply_attempts_profile ON reply_attempts(profile_id);
+  CREATE TABLE reply_credits(id INTEGER PRIMARY KEY AUTOINCREMENT, brand_id INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+    campaign_id INTEGER NOT NULL REFERENCES reply_campaigns(id) ON DELETE CASCADE, attempt_id INTEGER NOT NULL,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK(kind IN ('new','returning')), ts INTEGER NOT NULL,
+    UNIQUE(campaign_id, profile_id));
+  CREATE UNIQUE INDEX reply_credits_new_once ON reply_credits(brand_id, profile_id) WHERE kind = 'new';
+  `,
 ];
 
 export function openDb(file = ':memory:') {

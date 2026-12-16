@@ -4,17 +4,18 @@ import { peoplePage, profilePage, audiencesPage } from './pages/people.js';
 import { campaignsPage, campaignPage, emailsPage, emailPage, flowsPage, flowPage } from './pages/sending.js';
 import { settingsPage } from './pages/settings.js';
 import { loginsPage, joinScreen } from './pages/logins.js';
+import { repliesPage } from './pages/replies.js';
 
 const root = document.getElementById('app');
 // Four places to go. Everything about writing and sending lives under Emails, with its own row of tabs.
 const NAV = [['home', 'Home', 'home'], ['people', 'People', 'people'], ['campaigns', 'Emails', 'send'], ['settings', 'Settings', 'cog']];
 const EMAIL_TABS = [['campaigns', 'Campaigns'], ['flows', 'Automations'], ['emails', 'Saved emails'], ['outbox', 'Outbox']];
-const MORE = [['audiences', 'Lists & segments', 'lists'], ['forms', 'Sign-up forms', 'form']];
+const MORE = [['audiences', 'Lists & segments', 'lists'], ['forms', 'Sign-up forms', 'form'], ['replies', 'Own Your Replies', 'chat']];
 const groupOf = (section) => (EMAIL_TABS.some(([k]) => k === section) ? 'campaigns' : section);
 const PAGES = {
   home: homePage, people: (a) => (a[0] ? profilePage(a[0]) : peoplePage()), audiences: audiencesPage,
   campaigns: (a) => (a[0] ? campaignPage(a[0]) : campaignsPage()), flows: (a) => (a[0] ? flowPage(a[0]) : flowsPage()),
-  emails: (a) => (a[0] ? emailPage(a[0]) : emailsPage()), outbox: outboxPage, forms: formsPage, settings: settingsPage,
+  emails: (a) => (a[0] ? emailPage(a[0]) : emailsPage()), outbox: outboxPage, forms: formsPage, replies: repliesPage, settings: settingsPage,
 };
 
 const COLORS = ['#1f4fd8', '#0f7a4a', '#b4521a', '#7a3fc4', '#b42362', '#0c7c8a', '#5b6472'];
