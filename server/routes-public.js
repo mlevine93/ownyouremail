@@ -308,6 +308,8 @@ export function publicRoutes(r, app) {
   r.get('/mailchimp-alternative', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'mailchimp.html'), 'text/html; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
   r.get('/omnisend-alternative', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'omnisend.html'), 'text/html; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
   r.get('/klaviyo.js', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'klaviyo.js'), 'text/javascript; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
+  // The 1200x630 picture X, LinkedIn, iMessage and Slack show when someone shares a public page (og:image on every page).
+  r.get('/og.png', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'og.png'), 'image/png', 'public, max-age=3600'), { public: true, limit: [3000, 60e3] });
   // Search engines: only the public pages, and only when the page is fully on (not "review").
   const SITE_PAGES = ['/welcome', '/klaviyo-alternative', '/mailchimp-alternative', '/omnisend-alternative'];
   const siteText = (res, type, body) => {
