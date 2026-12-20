@@ -13,7 +13,7 @@ async function start(landing) {
 test('the landing page is off unless LANDING turns it on', async () => {
   const off = await start('');
   try {
-    for (const p of ['/welcome', '/landing.css', '/landing.js', '/landing.html', '/welcome/shots/home.jpg']) assert.equal((await off.get(p)).status, 404, p);
+    for (const p of ['/welcome', '/landing.css', '/landing.js', '/landing.html', '/welcome/shots/home.jpg', '/og.png']) assert.equal((await off.get(p)).status, 404, p);
     assert.equal((await off.get('/')).status, 200, 'the app itself still loads');
   } finally { await off.inst.stop(); }
 
@@ -52,6 +52,20 @@ test('the landing page is off unless LANDING turns it on', async () => {
       assert.match(cmpHtml, new RegExp(`<link rel="canonical" href="https://ownyouremail.io${p}">`), p);
     }
     assert.equal((await on.get('/klaviyo.js')).status, 200);
+    // Share previews: every public page names the same absolute 1200x630 picture, and it is served as a PNG.
+    for (const p of ['/welcome', '/klaviyo-alternative', '/mailchimp-alternative', '/omnisend-alternative']) {
+      const h = await (await on.get(p)).text();
+      for (const tag of ['og:title', 'og:description', 'og:type', 'og:site_name', 'og:image:width', 'og:image:height', 'og:image:alt', 'twitter:title', 'twitter:description']) assert.match(h, new RegExp(`<meta (property|name)="${tag}" content="[^"]+">`), `${p} ${tag}`);
+      assert.match(h, new RegExp(`<meta property="og:url" content="https://ownyouremail.io${p}">`), p);
+      assert.match(h, /<meta property="og:image" content="https:\/\/ownyouremail\.io\/og\.png">/, p);
+      assert.match(h, /<meta name="twitter:card" content="summary_large_image">/, p);
+      assert.match(h, /<meta name="twitter:image" content="https:\/\/ownyouremail\.io\/og\.png">/, p);
+    }
+    const og = await on.get('/og.png');
+    assert.equal(og.status, 200);
+    assert.equal(og.headers.get('content-type'), 'image/png');
+    const png = Buffer.from(await og.arrayBuffer());
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630], 'the share picture is 1200x630');
     const robots = await (await on.get('/robots.txt')).text();
     assert.match(robots, /Sitemap: https:\/\/ownyouremail\.io\/sitemap\.xml/);
     assert.doesNotMatch(robots, /Disallow: \/\s*$/m, 'page styles and scripts stay crawlable');
