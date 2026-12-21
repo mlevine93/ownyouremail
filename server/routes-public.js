@@ -309,6 +309,7 @@ export function publicRoutes(r, app) {
   r.get('/omnisend-alternative', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'omnisend.html'), 'text/html; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
   r.get('/klaviyo.js', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'klaviyo.js'), 'text/javascript; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
   // The 1200x630 picture X, LinkedIn, iMessage and Slack show when someone shares a public page (og:image on every page).
+  r.get('/favicon.svg', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'favicon.svg'), 'image/svg+xml', 'public, max-age=86400'), { public: true, limit: [3000, 60e3] });
   r.get('/og.png', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'og.png'), 'image/png', 'public, max-age=3600'), { public: true, limit: [3000, 60e3] });
   // Search engines: only the public pages, and only when the page is fully on (not "review").
   const SITE_PAGES = ['/welcome', '/klaviyo-alternative', '/mailchimp-alternative', '/omnisend-alternative'];
@@ -319,6 +320,8 @@ export function publicRoutes(r, app) {
     return null;
   };
   r.get('/robots.txt', ({ res }) => siteText(res, 'text/plain; charset=utf-8', `User-agent: *\nDisallow: /api/\nDisallow: /start\nSitemap: https://ownyouremail.io/sitemap.xml\n`), { public: true, limit: [600, 60e3] });
+  // A plain-text summary for AI answer engines (llmstxt.org), from the same facts as the pages.
+  r.get('/llms.txt', ({ res }) => siteText(res, 'text/plain; charset=utf-8', fs.readFileSync(path.join(repoRoot, 'site', 'llms.txt'))), { public: true, limit: [600, 60e3] });
   r.get('/sitemap.xml', ({ res }) => siteText(res, 'application/xml; charset=utf-8', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${SITE_PAGES.map((p) => `  <url><loc>https://ownyouremail.io${p}</loc></url>`).join('\n')}\n</urlset>\n`), { public: true, limit: [600, 60e3] });
   r.get('/welcome/shots/:name', ({ params, res }) => {
     const name = String(params.name);
