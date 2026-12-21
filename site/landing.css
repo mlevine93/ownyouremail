@@ -114,6 +114,7 @@ section.hero { padding-top: 76px; text-align: center; }
 .steps li { counter-increment: step; margin: 0; padding: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .steps li::before { content: counter(step); display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 12px; border-radius: 999px; background: var(--accent); border: 1px solid var(--ink); font-weight: 800; }
 .steps p { color: var(--ink-2); font-size: 16px; margin: 0; }
+.steps.one-col { grid-template-columns: minmax(0, 1fr); }
 
 /* self-host */
 .split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 32px; align-items: start; }

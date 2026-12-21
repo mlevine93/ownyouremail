@@ -17,6 +17,8 @@ Hosted plans are open by waitlist only right now. Made by Mack Levine; it has se
 - [Klaviyo alternative](https://ownyouremail.io/klaviyo-alternative): how Klaviyo bills and a yearly savings calculator
 - [Mailchimp alternative](https://ownyouremail.io/mailchimp-alternative)
 - [Omnisend alternative](https://ownyouremail.io/omnisend-alternative)
+- [How Klaviyo bills for active profiles](https://ownyouremail.io/guides/klaviyo-active-profiles): what counts, why the bill rises, how to lower it
+- [How to move from Klaviyo](https://ownyouremail.io/guides/move-from-klaviyo): export, import, rebuild, test
 - [Source code](https://github.com/mlevine93/ownyouremail)
 - [Install guide](https://github.com/mlevine93/ownyouremail/blob/main/docs/INSTALL.md)
 - [Changelog](https://github.com/mlevine93/ownyouremail/blob/main/CHANGELOG.md)
