@@ -4,7 +4,7 @@
   --ink: #14161a; --ink-2: #4a505c; --line: #e2dfd7;
   --canvas: #fbfaf7; --surface: #ffffff; --tint: #fff6d1;
   --accent: #ffd43b; --accent-dark: #f5c400; --accent-ink: #14161a; --focus: #1f4fd8;
-  --cobalt: #1438a6; --bad: #b42318; --good: #157f3d;
+  --cobalt: #1438a6; --go: #15803d; --go-dark: #116932; --go-ink: #ffffff; --bad: #b42318; --good: #157f3d;
   --radius: 14px;
   --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
@@ -56,10 +56,10 @@ section.hero { padding-top: 76px; text-align: center; }
 .lede { max-width: 650px; margin: 22px auto 30px; font-size: clamp(18px, 2.2vw, 21px); color: var(--ink-2); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 22px; margin-bottom: 14px; }
 .actions.left { justify-content: flex-start; }
-.btn { display: inline-block; background: var(--accent); color: var(--accent-ink); font-weight: 800; font-size: 18px; text-decoration: none; padding: 15px 28px; border: 2px solid var(--ink); border-radius: 12px; transition: background .15s, transform .06s; }
-.btn:hover { background: var(--accent-dark); }
+.btn { display: inline-block; background: var(--go); color: var(--go-ink); font-weight: 800; font-size: 18px; text-decoration: none; padding: 15px 28px; border: 2px solid var(--ink); border-radius: 12px; transition: background .15s, transform .06s; }
+.btn:hover { background: var(--go-dark); }
 .btn:active { transform: translateY(1px); }
-.btn.alt { background: var(--surface); }
+.btn.alt { background: var(--surface); color: var(--ink); }
 .btn.alt:hover { background: var(--tint); }
 .plain { font-weight: 650; }
 .trust { color: var(--ink-2); font-size: 15px; }
