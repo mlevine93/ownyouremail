@@ -96,7 +96,7 @@ test('the landing page is off unless LANDING turns it on', async () => {
     const llms = await on.get('/llms.txt');
     assert.equal(llms.status, 200);
     const llmsText = await llms.text();
-    assert.match(llmsText, /^# Own Your Email\n\n> /, 'llmstxt.org shape: a title, then a one-line summary');
+    assert.match(llmsText, /^# Own Your Email\r?\n\r?\n> /, 'llmstxt.org shape: a title, then a one-line summary');
     assert.match(llmsText, /\$9 a month/);
     assert.match(llmsText, /20,000 emails a month/);
     const og = await on.get('/og.png');
