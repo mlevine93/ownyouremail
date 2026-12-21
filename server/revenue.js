@@ -2,8 +2,11 @@
 // email the buyer opened or clicked in the 5 days before buying, the same rule Klaviyo uses by default.
 // Practice-run (test mode) and test emails never earn credit. Each order is credited once, when it is recorded,
 // and the credit is kept: it does not change when old open and click records are cleared after a year.
+// Opens and clicks in the first 2 minutes after sending do not earn credit: mail security scanners follow links and
+// Apple Mail loads images as the email arrives, usually before a person has seen it. They still show in open and click counts.
 export const WINDOW_DAYS = 5;
 const WINDOW_MS = WINDOW_DAYS * 86400000;
+export const SCANNER_MS = 120000;
 
 // Shared with the database migration that credits orders recorded before this existed.
 export const CREDIT_SELECT = `
@@ -15,6 +18,7 @@ export const CREDIT_SELECT = `
        WHERE mm.profile_id = o.profile_id AND mm.brand_id = o.brand_id AND mm.status = 'sent'
          AND mm.kind IN ('campaign', 'flow') AND mm.channel = 'email'
          AND me.type IN ('open', 'click') AND me.ts <= o.ts AND me.ts >= o.ts - ${WINDOW_MS}
+         AND me.ts >= COALESCE(mm.sent_at, 0) + ${SCANNER_MS}
        ORDER BY me.ts DESC, me.id DESC LIMIT 1)
     JOIN messages m ON m.id = t.message_id
    WHERE o.name = 'Placed Order' AND o.value > 0`;
