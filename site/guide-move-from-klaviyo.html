@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to move your email list from Klaviyo to Own Your Email</title>
+<meta name="description" content="Step by step: export your subscribers with their consent, bring your unsubscribes, rebuild your automations and test them before anything goes live.">
+<meta property="og:title" content="How to move your email list from Klaviyo to Own Your Email">
+<meta property="og:description" content="Step by step: export your subscribers with their consent, bring your unsubscribes, rebuild your automations and test them before anything goes live.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://ownyouremail.io/guides/move-from-klaviyo">
+<meta property="og:site_name" content="Own Your Email">
+<meta property="og:image" content="https://ownyouremail.io/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Own Your Email: email marketing for $9 a month, however big your list gets.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="How to move your email list from Klaviyo to Own Your Email">
+<meta name="twitter:description" content="Step by step: export your subscribers with their consent, bring your unsubscribes, rebuild your automations and test them before anything goes live.">
+<meta name="twitter:image" content="https://ownyouremail.io/og.png">
+<meta name="twitter:image:alt" content="Own Your Email: email marketing for $9 a month, however big your list gets.">
+<link rel="canonical" href="https://ownyouremail.io/guides/move-from-klaviyo">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/landing.css">
+<script src="/landing.js"></script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "Article",
+ "headline": "How to move your email list from Klaviyo to Own Your Email",
+ "description": "Step by step: export your subscribers with their consent, bring your unsubscribes, rebuild your automations and test them before anything goes live.",
+ "url": "https://ownyouremail.io/guides/move-from-klaviyo",
+ "datePublished": "2026-12-21",
+ "dateModified": "2026-12-21",
+ "image": "https://ownyouremail.io/og.png",
+ "author": {
+  "@type": "Person",
+  "name": "Mack Levine"
+ },
+ "publisher": {
+  "@type": "Organization",
+  "name": "Own Your Email",
+  "url": "https://ownyouremail.io/welcome",
+  "logo": "https://ownyouremail.io/favicon.svg"
+ }
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap top-row">
+    <a class="mark" href="/welcome"><span class="mark-icon" aria-hidden="true"></span>Own Your Email</a>
+    <nav aria-label="Site">
+      <a class="hide-sm" href="/welcome#features">Features</a>
+      <a class="hide-sm" href="/welcome#pricing">Pricing</a>
+      <a class="hide-sm" href="/klaviyo-alternative">vs Klaviyo</a>
+      <a href="https://github.com/mlevine93/ownyouremail">GitHub</a>
+      <a href="/?signin">Sign in</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero wrap narrow">
+  <p class="eyebrow">Guide</p>
+  <h1>How to move from Klaviyo <span class="hl">in an afternoon</span></h1>
+  <p class="lede">Export your subscribers with their consent, bring your unsubscribes, rebuild your automations, and read every email before anything goes live. Nobody gets an email twice.</p>
+  <p class="small">By Mack Levine. Published December 21, 2026.</p>
+</section>
+
+<section class="wrap narrow" aria-labelledby="before-h">
+  <h2 id="before-h">Before you start</h2>
+  <ul>
+    <li>You need permission to export in Klaviyo. An Owner or Admin can give it to you.</li>
+    <li>Klaviyo can't export automations (it calls them flows). You rebuild them, and the emails inside can be copied over as HTML.</li>
+    <li>Don't delete anything in Klaviyo yet. Klaviyo recommends switching flows to draft instead, because deleted flows can't be recovered.</li>
+  </ul>
+</section>
+
+<section class="wrap narrow" aria-labelledby="steps-h">
+  <h2 id="steps-h">The move, step by step</h2>
+  <!-- Klaviyo steps: https://help.klaviyo.com/hc/en-us/articles/4401830387099 and https://help.klaviyo.com/hc/en-us/articles/115005078687, read 2026-12-21. Own Your Email steps: README.md "Moving from another tool" and server/csv.js. -->
+  <ol class="steps one-col">
+    <li>
+      <h3>Export your subscribers from Klaviyo</h3>
+      <p>Go to Audience, then Lists &amp; segments. Open the list, choose Manage list, then Export to CSV. Include the email address, first and last name, Email Marketing Consent and its timestamp. Start the export and download it from Settings, Other, Downloads.</p>
+    </li>
+    <li>
+      <h3>Export your unsubscribes and bounces</h3>
+      <p>Go to Audience, then Profiles, and click View suppressed profiles. Clear the reason filters so you get everyone, then export the CSV.</p>
+    </li>
+    <li>
+      <h3>Import the subscribers</h3>
+      <p>In Own Your Email, open People and import the first file. The Email Marketing Consent column is picked up on its own: subscribed people stay subscribed, unsubscribed people stay unsubscribed. Leave "Start automations for these people" off so nobody gets a welcome email by surprise.</p>
+    </li>
+    <li>
+      <h3>Add the never-email list</h3>
+      <p>Under Settings, Never email these, add the suppressed file. Those addresses are blocked for good, so nobody who left you hears from you again.</p>
+    </li>
+    <li>
+      <h3>Copy your email designs</h3>
+      <p>In Klaviyo, go to Content, then Templates. Open a template's menu, choose Export, and copy the HTML. Paste it into a new email in Own Your Email. It works as is, including common Klaviyo merge tags like first name and the unsubscribe link.</p>
+    </li>
+    <li>
+      <h3>Rebuild your automations</h3>
+      <p>Welcome series, cart reminders, thank-yous and win-backs come as ready-made recipes. Pick one, drop in your emails, and set the waits.</p>
+    </li>
+    <li>
+      <h3>Test, then switch over</h3>
+      <p>New brands start in test mode: every email is written to an Outbox you can read, and nothing reaches a customer. Trigger each automation with a test person and check the result. When it looks right, switch to live and set the Klaviyo flows to draft the same day. Never run both live at once, or people get every email twice.</p>
+    </li>
+  </ol>
+</section>
+
+<section class="wrap narrow" aria-labelledby="help-h">
+  <h2 id="help-h">Want it done for you?</h2>
+  <p>On the $99 yearly plan I do the move myself: your list, your unsubscribes and your automations. It is free for the first 10 businesses, then $99 once. I moved my own shop, Zip's Mailbox Club, off Klaviyo this way on December 3, 2026.</p>
+</section>
+
+<section class="wrap narrow" aria-labelledby="src-h">
+  <h2 id="src-h">Sources</h2>
+  <ul class="small">
+    <li><a href="https://help.klaviyo.com/hc/en-us/articles/4401830387099">Klaviyo Help Center: How to migrate off of Klaviyo</a>, read December 21, 2026</li>
+    <li><a href="https://help.klaviyo.com/hc/en-us/articles/115005078687">Klaviyo Help Center: How to export a list or segment to a CSV file</a>, read December 21, 2026</li>
+    <li><a href="https://github.com/mlevine93/ownyouremail#moving-from-another-tool">Own Your Email README: Moving from another tool</a></li>
+  </ul>
+</section>
+
+<section class="wrap narrow closing" aria-labelledby="go-h">
+  <h2 id="go-h">Keep your list. Keep your price.</h2>
+  <p>Own Your Email is $9 a month with unlimited contacts, or free to run yourself.</p>
+  <p class="actions">
+    <a class="btn" href="/f/8Xvs60oMjGpXwbTN">Join the waitlist</a>
+    <a class="plain" href="/klaviyo-alternative">Work out what you'd save</a>
+  </p>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <p>Made by Mack Levine. <a href="mailto:hello@ownyouremail.io">hello@ownyouremail.io</a></p>
+    <p>
+      <a href="/welcome">Home</a>
+      <a href="/guides/klaviyo-active-profiles">Klaviyo active profiles</a>
+      <a href="/guides/move-from-klaviyo">Move from Klaviyo</a>
+      <a href="/klaviyo-alternative">vs Klaviyo</a>
+      <a href="/mailchimp-alternative">vs Mailchimp</a>
+      <a href="/omnisend-alternative">vs Omnisend</a>
+      <a href="https://github.com/mlevine93/ownyouremail">GitHub</a>
+    </p>
+  </div>
+</footer>
+</body>
+</html>

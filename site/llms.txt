@@ -1,0 +1,26 @@
+# Own Your Email
+
+> Open-source email marketing for small businesses and Shopify shops: campaigns, welcome series, cart reminders and browse reminders. Hosted for $9 a month flat with unlimited contacts, or free to run on your own server (AGPL-3.0).
+
+Hosted plans are open by waitlist only right now. Made by Mack Levine; it has sent every email for Zip's Mailbox Club since December 3, 2026.
+
+## Key facts
+- Price: $9 a month, or $99 a year with the move from another tool done for you. Unlimited contacts on every plan; no per-contact pricing.
+- Sending: 20,000 emails a month included, shared by up to 3 brands, once you connect your own domain. Before that, up to 1,000 a month from yourbrand@send.ownyouremail.io.
+- Self-hosting: free. One Node program (22.13 or newer) with no dependencies and a single SQLite file; about $5 a month on Railway. Sends through your own Resend or SMTP account.
+- Features: email editor with live preview, pasted HTML (Klaviyo merge tags work as is; Mailchimp merge tags are flagged with what to use instead), welcome / thank-you / win-back automations with waits and yes/no splits, abandoned checkout emails, sign-up pop-ups and forms, Shopify sync, revenue per email (orders within 5 days of an open or click), automatic pause on high bounce or spam rates, test mode with an Outbox.
+- Not included on hosted plans yet: text messages (self-hosters can connect their own Twilio account).
+- Tested with up to 12,000 people in one brand.
+
+## Pages
+- [Home](https://ownyouremail.io/welcome): features, prices and FAQ
+- [Klaviyo alternative](https://ownyouremail.io/klaviyo-alternative): how Klaviyo bills and a yearly savings calculator
+- [Mailchimp alternative](https://ownyouremail.io/mailchimp-alternative)
+- [Omnisend alternative](https://ownyouremail.io/omnisend-alternative)
+- [How Klaviyo bills for active profiles](https://ownyouremail.io/guides/klaviyo-active-profiles): what counts, why the bill rises, how to lower it
+- [How to move from Klaviyo](https://ownyouremail.io/guides/move-from-klaviyo): export, import, rebuild, test
+- [Source code](https://github.com/mlevine93/ownyouremail)
+- [Install guide](https://github.com/mlevine93/ownyouremail/blob/main/docs/INSTALL.md)
+- [Changelog](https://github.com/mlevine93/ownyouremail/blob/main/CHANGELOG.md)
+
+Contact: hello@ownyouremail.io
