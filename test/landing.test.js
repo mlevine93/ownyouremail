@@ -59,6 +59,8 @@ test('the landing page is off unless LANDING turns it on', async () => {
       assert.doesNotMatch(cmpHtml.replace('<script src="/landing.js"></script>', '').replace('<script src="/klaviyo.js"></script>', ''), /<script|<style| style=| on[a-z]+=/, p);
       assert.doesNotMatch(cmpHtml, /\bAI\b/, p);
       assert.match(cmpHtml, new RegExp(`<link rel="canonical" href="https://ownyouremail.io${p}">`), p);
+      const tool = p.slice(1).split('-')[0];
+      assert.match(cmpHtml.match(/<h1>(.*?)<\/h1>/)[1].toLowerCase(), new RegExp(`${tool} alternative`), `${p}: the headline names the search people type`);
     }
     assert.equal((await on.get('/klaviyo.js')).status, 200);
     // Guides: same strict rules; their only inline block is an Article data block, which is never run.
