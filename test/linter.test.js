@@ -5,7 +5,9 @@ import { openDb } from '../server/db.js';
 import { createApp } from '../server/index.js';
 import { upsertProfile } from '../server/audience.js';
 import { audienceProfiles } from '../server/campaigns.js';
-import { lintCampaign, mergeTagProblems } from '../server/linter.js';
+import { lintCampaign, mergeTagProblems, readCampaign } from '../server/linter.js';
+import { RECIPES } from '../server/recipes.js';
+import http from 'node:http';
 
 const DAY = 86400e3;
 function setup() {
@@ -55,13 +57,15 @@ test('content problems: foreign tags stop it; links, pictures, size and subject 
     const html = `<html><body><img src="http://localhost:4467/hero.png"><a href="#">Shop</a><a href="http://shop.test/sale">Sale</a> {{ plan }} {{ tier }} {{ event.item }}</body></html>`;
     const { stops, warns } = t.codes(t.campaign({ mode: 'html', html, subject: 'HUGE SALE TODAY!! ACT NOW', preheader: '' }));
     assert.deepEqual(stops, []);
-    for (const w of ['dead_links', 'local_links', 'http_links', 'mostly_images', 'no_alt', 'caps_subject', 'bangs', 'spammy_words', 'no_preheader', 'unknown_tags', 'event_tags']) assert.ok(warns.includes(w), w + ' in ' + warns);
+    for (const w of ['dead_links', 'local_links', 'http_links', 'no_alt', 'no_preheader', 'unknown_tags', 'event_tags']) assert.ok(warns.includes(w), w + ' in ' + warns);
     assert.ok(!warns.includes('size'));
     const big = t.codes(t.campaign({ mode: 'html', html: '<p>' + 'Lots of words here. '.repeat(6000) + '</p>' }));
     assert.ok(big.warns.includes('size'));
     const foreign = t.codes(t.campaign({ subject: 'Hi *|FNAME|*' }));
     assert.deepEqual(foreign.stops, ['foreign_tags']);
     assert.match(foreign.r.stops[0].text, /\*\|FNAME\|\* \(use \{\{ first_name \}\}\)/);
+    assert.deepEqual(t.codes(t.campaign({ subject: 'Hi [[contact.first_name | default: "there"]]' })).stops, ['leftover_tags']);
+    assert.deepEqual(t.codes(t.campaign({ subject: 'Our [[big]] sale' })).stops, []);
     // A text campaign is not checked here.
     assert.deepEqual(lintCampaign(t.app, t.brand(), { ...t.campaign({ subject: '*|FNAME|*' }), channel: 'sms' }), { stops: [], warns: [] });
   } finally { t.inst.stop(); }
@@ -198,5 +202,40 @@ test('approve refuses a campaign with foreign merge tags; the check shows missin
     assert.equal(t.brand().tracking_since, 0);
     await call('PATCH', `/api/admin/b/${t.brandId}`, { track_opens: true });
     assert.equal(t.brand().tracking_since, t.app.now());
+  } finally { await t.inst.stop(); }
+});
+
+test('Claude reads the email as sent: off without a key, silent when it fails, never told who gets it', async (tc) => {
+  let reply = () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ problems: ['It says both 20% and 30% off.'] }) }] });
+  const asked = [];
+  const srv = http.createServer(async (req, res) => { let raw = ''; for await (const c of req) raw += c; asked.push(raw); res.end(JSON.stringify(reply())); });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok)); tc.after(() => srv.close());
+  const t = setup();
+  try {
+    t.person('ann@shop.test');
+    const c = t.campaign({ blocks: JSON.stringify([{ type: 'text', text: 'Hi {{ first_name }}, 20% off. Yes, 30% off.' }]) });
+    assert.equal(await readCampaign(t.app, t.brand(), c), null); assert.equal(asked.length, 0);
+    Object.assign(t.app.cfg, { anthropicKey: 'k', anthropicUrl: `http://127.0.0.1:${srv.address().port}/` });
+    assert.deepEqual(await readCampaign(t.app, t.brand(), c), ['It says both 20% and 30% off.']);
+    assert.match(asked[0], /Hi Sam, 20% off/); assert.doesNotMatch(asked[0], /ann@shop/);
+    assert.equal(await readCampaign(t.app, t.brand(), { ...c, channel: 'sms' }), null);
+    reply = () => ({ stop_reason: 'refusal', content: [] });
+    assert.equal(await readCampaign(t.app, t.brand(), c), null);
+  } finally { t.inst.stop(); }
+});
+
+test('no starter automation can go live with one of its blanks left in', async () => {
+  const t = setup();
+  const { port } = await t.inst.start();
+  let headers = { 'Content-Type': 'application/json' };
+  const call = async (method, p, body) => { const r = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers, body: body && JSON.stringify(body) }); const j = await r.json(); if (r.headers.get('set-cookie')) headers = { ...headers, Cookie: r.headers.get('set-cookie').split(';')[0], 'X-CSRF': j.csrf }; return j; };
+  try {
+    await call('POST', '/api/setup', { email: 'owner@example.com', password: 'a long password', setup_token: 'setup-code' });
+    const blanks = new Set(JSON.stringify(RECIPES.map((x) => x.build())).match(/\[[A-Z][^\]"{}]*\]/g));
+    assert.ok(blanks.has('[Subject]') && blanks.size > 10);
+    for (const blank of blanks) {
+      const { id } = await call('POST', `/api/admin/b/${t.brandId}/flows`, { name: 'x', trigger: { type: 'event', event: 'E' }, steps: [{ type: 'email', subject: blank, blocks: [{ type: 'text', text: 'Hi' }] }] });
+      assert.match((await call('GET', `/api/admin/b/${t.brandId}/flows/${id}`)).problems.join(), /placeholder/, blank);
+    }
   } finally { await t.inst.stop(); }
 });

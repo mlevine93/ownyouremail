@@ -18,7 +18,7 @@ import { previewImport, importPeopleInChunks, importSuppressions, toCsv } from '
 import { checkDomain } from './dns-check.js';
 import { POPUP_SHOW } from './site.js';
 import { productPicker, samplePicker } from './products.js';
-import { lintCampaign, checkCampaignBeforeSend } from './linter.js';
+import { lintCampaign, checkCampaignBeforeSend, readCampaign } from './linter.js';
 import { RECIPES } from './recipes.js';
 import { brandRevenue } from './revenue.js';
 const SHOPIFY_EVENTS = ['Placed Order', 'Started Checkout'];
@@ -823,6 +823,8 @@ export function adminRoutes(r, app) {
   });
   // The pre-send check shown on the review screen. Stops block approval; warnings are advice.
   r.get(`${B}/campaigns/:id/check`, async ({ brand, params }) => checkCampaignBeforeSend(app, brand, own('campaigns', params.id, brand.id)));
+  // Claude's read of the email. Asked for on its own, so a slow answer never holds up the review.
+  r.get(`${B}/campaigns/:id/read`, async ({ brand, params }) => ({ problems: await readCampaign(app, brand, own('campaigns', params.id, brand.id)) }));
   r.patch(`${B}/campaigns/:id`, ({ brand, params, body }) => {
     const c = own('campaigns', params.id, brand.id);
     if (c.status !== 'draft') fail(400, 'This campaign is already approved. Cancel it to edit.');
@@ -914,7 +916,7 @@ export function adminRoutes(r, app) {
 
   // ---- flows ----
   // Starter automations ship with [bracketed] prompts. They must never reach a real inbox.
-  const PLACEHOLDER = /\[(Write|Subject|Tell|Answer|Say|Your|Add|Describe|Share|Remind|Offer|Explain|Ask|Thank)\b[^\]\n]{2,}\]/;
+  const PLACEHOLDER = /\[(Write|Subject|Tell|Answer|Say|Your|Add|Describe|Share|Remind|Offer|Explain|Ask|Thank|One more)\b[^\]\n]*\]/;
   const hasPlaceholder = (c) => PLACEHOLDER.test(c.subject || '') || (c.mode === 'html' ? PLACEHOLDER.test(c.html || '')
     : (Array.isArray(c.blocks) ? c.blocks : parse(c.blocks, [])).some((b) => PLACEHOLDER.test(`${b.text || ''} ${String(b.rich || '').replace(/<[^>]+>/g, ' ')} ${b.label || ''}`)));
   const flowProblems = (brand, f) => {

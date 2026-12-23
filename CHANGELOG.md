@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Claude reads your email before it goes out**
+- With `ANTHROPIC_API_KEY` set, Review and approve shows what a subscriber would trip over: leftover notes, dates or offers that disagree, anything misleading. It is advice and never stops a send.
+- This replaces the fixed lists for "spam words", capital letters, exclamation marks, long subjects and picture-heavy emails, which flagged honest emails and missed bad ones. Checks of plain facts (tags, links, size, domain records, audience) stay. A connected assistant is asked to do the same read itself.
+- Omnisend-style tags such as `[[contact.first_name]]` now stop a campaign instead of printing as written.
+
+**A connected app can draft automations**
+- `draft_automation` writes a welcome series, abandoned checkout and so on with finished emails. It is always a draft and always marketing. Only you can switch it on, in the app.
+- The check for unfilled blanks in starter automations no longer misses `[Subject]`.
+
 **Importing people keeps opt-outs, whatever the column is called**
 - Before an import is saved, you see what each word in a consent column will do ("Unsubscribed", "Active", a date) and can change it.
 - If you say everyone signed up but no column is marked as consent, the import now asks you to confirm that none of the other columns say who unsubscribed. Before, an unrecognised column (Omnisend's "Email subscription status" was one, and is now known) was ignored and those people were subscribed.

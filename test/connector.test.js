@@ -368,3 +368,30 @@ test('local connector command exits when the address or key is missing', async (
   assert.match(err, /OYE_URL/);
   assert.doesNotMatch(err, /oyek_/);
 });
+
+test('an app can draft an automation, always as marketing, and never switch it on', async () => {
+  const t = await setup();
+  try {
+    const call = rpc(t, (await tokens(t, await connect(t))).body.access_token);
+    const list = t.app.db.insert(`INSERT INTO lists(brand_id, name, created_at) VALUES(?, 'Leads', 1)`, t.brandId);
+    const email = { type: 'email', subject: 'Welcome', preview_text: 'Hello', body: 'Hi {{ first_name|default:"there" }}, good to have you.' };
+    const args = { brand_id: t.brandId, name: 'Welcome', starts_when: { list_id: list }, kind: 'transactional', steps: [email, { type: 'wait', amount: 3, unit: 'days' }, { ...email, subject: 'Day 3' }] };
+    const made = (await tool(call, 'draft_automation', args)).structuredContent;
+    assert.equal(made.status, 'draft'); assert.deepEqual(made.must_fix, []); assert.match(made.review_link, /#\/b\/\d+\/flows\/\d+$/);
+    const row = () => t.app.db.get('SELECT * FROM flows WHERE id = ?', made.automation_id);
+    assert.equal(row().kind, 'marketing'); assert.deepEqual(JSON.parse(row().steps).map((s) => s.type), ['email', 'delay', 'email']);
+    assert.equal(JSON.parse(row().steps)[0].preheader, 'Hello');
+    // Its own draft can be rewritten; one that has been switched on cannot.
+    await tool(call, 'draft_automation', { ...args, automation_id: made.automation_id, name: 'Welcome 2', starts_when: { event: 'Placed Order' }, steps: [email] });
+    assert.equal(row().name, 'Welcome 2'); assert.equal(JSON.parse(row().trigger_def).event, 'Placed Order');
+    t.app.db.run(`UPDATE flows SET status = 'live' WHERE id = ?`, made.automation_id);
+    assert.equal((await tool(call, 'draft_automation', { ...args, automation_id: made.automation_id })).isError, true);
+    assert.equal(row().name, 'Welcome 2');
+    // A blank left in is reported, an empty email or a list of another brand is refused.
+    const blank = (await tool(call, 'draft_automation', { ...args, steps: [{ ...email, subject: '[Subject]' }] })).structuredContent;
+    assert.match(blank.must_fix[0], /placeholder/);
+    for (const bad of [{ steps: [] }, { steps: [{ type: 'email', subject: 'x' }] }, { steps: [{ type: 'sms', body: 'x' }] }, { starts_when: { list_id: 999 } }, { brand_id: t.hidden, automation_id: made.automation_id }]) assert.equal((await tool(call, 'draft_automation', { ...args, ...bad })).isError, true, JSON.stringify(bad));
+    const readOnly = rpc(t, (await tokens(t, await connect(t, 'read'))).body.access_token);
+    assert.equal((await tool(readOnly, 'draft_automation', args)).isError, true);
+  } finally { await t.inst.stop(); }
+});
