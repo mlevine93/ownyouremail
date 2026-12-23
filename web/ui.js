@@ -147,11 +147,11 @@ export function modal({ title, body, actions = [], size = '', onClose, priv = fa
 }
 
 // priv blurs the text and privTitle the heading while the privacy blur is on, for boxes that name a person.
-export function confirmBox(title, text, { label = 'Confirm', danger = false, go = false, priv = false, privTitle = false } = {}) {
+export function confirmBox(title, text, { label = 'Confirm', danger = false, go = false, priv = false, privTitle = false, size = '' } = {}) {
   return new Promise((resolve) => {
     let done = false;
     const m = modal({
-      title, priv: privTitle, body: typeof text === 'string' ? h('p', { class: priv ? 'pv' : null }, text) : text, onClose: () => { if (!done) resolve(false); },
+      title, size, priv: privTitle, body: typeof text === 'string' ? h('p', { class: priv ? 'pv' : null }, text) : text, onClose: () => { if (!done) resolve(false); },
       actions: [h('button', { class: 'btn', onclick: () => m.close() }, 'Cancel'),
         h('button', { class: 'btn ' + (danger ? 'danger' : go ? 'go' : 'primary'), onclick: () => { done = true; m.close(); resolve(true); } }, label)],
     });
