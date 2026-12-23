@@ -73,6 +73,8 @@ export function loadConfig(env = process.env) {
     holdSending: env.HOLD_SENDING === '1',
     // A copy of the data is taken once a day into <data folder>/backups, and the newest few are kept.
     backupDaily: String(env.BACKUP_DAILY || '').trim().toLowerCase() !== 'off',
+    // Lets an LLM read the columns of an imported file. Absent unless ANTHROPIC_API_KEY is set.
+    anthropicKey: String(env.ANTHROPIC_API_KEY || '').trim(),
     // Included sending through the install's own Resend account (hosted plans). Absent unless MANAGED_RESEND_KEY is set.
     managed: managedConfig(env),
     // Paid sign-up without anyone setting it up by hand (hosted plans). Absent unless STRIPE_SECRET_KEY is set.
