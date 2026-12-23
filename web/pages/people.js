@@ -4,9 +4,10 @@ import { rerender } from '../app.js';
 import { showMessage } from './main.js';
 
 function importDialog(lists) {
-  const v = { csv: '', mapping: [], list_id: lists[0]?.id || 0, consent: false, sms_consent: false, consent_source: '', trigger_flows: false };
+  const v = { csv: '', mapping: [], list_id: lists[0]?.id || 0, consent: false, sms_consent: false, consent_source: '', trigger_flows: false, meanings: {}, no_optouts: false };
   const stage = h('div', { class: 'stack' });
   const MAP = [['email', 'Email address'], ['first_name', 'First name'], ['last_name', 'Last name'], ['consent', 'Subscribed / unsubscribed'], ['phone', 'Mobile number'], ['sms_consent', 'Agreed to texts (yes / no)'], ['prop', 'Keep as a custom detail'], ['skip', 'Skip']];
+  const MEANS = [['', 'Choose…'], ['subscribed', 'Subscribed'], ['not_out', 'Did not opt out (follows the tick box)'], ['none', 'Never agreed (no marketing)'], ['unsubscribed', 'Unsubscribed'], ['blocked', 'Bounced or spam report (never email)']];
   const m = modal({ title: 'Import people', size: 'wide', body: stage });
   const pick = () => fill(stage, 
     h('p', {}, 'Upload a CSV file, such as an export from another email tool. The first row should be column names.'),
@@ -18,24 +19,40 @@ function importDialog(lists) {
     if (!v.csv.trim()) throw new Error('Choose a file or paste some rows first.');
     const p = await api('POST', B('/import/preview'), { csv: v.csv });
     if (!p.headers.length) throw new Error('That file looks empty.');
-    v.mapping = p.mapping;
-    const hasConsentCol = () => v.mapping.includes('consent');
+    v.mapping = p.mapping; v.no_optouts = false;
+    v.meanings = Object.fromEntries(p.values.map((list, i) => [i, Object.fromEntries(list.map((x) => [x.word, x.meaning]))]));
+    // What the file says about opt-outs. Redrawn when a column or a tick changes.
+    const said = h('div', { class: 'stack' });
+    const cols = (role) => p.headers.map((_, i) => i).filter((i) => role.includes(v.mapping[i]));
+    const mustConfirm = () => cols(['prop', 'skip']).length > 0 && ((v.consent && !cols(['consent']).length) || (v.sms_consent && !cols(['sms_consent']).length));
+    const drawSaid = () => {
+      v.no_optouts = false;
+      const known = cols(['consent']);
+      fill(said,
+        known.length ? h('div', { class: 'card stack' }, h('h3', {}, 'What these words mean'),
+          h('p', { class: 'muted' }, 'This decides who can get marketing, row by row, and wins over the tick box. A blank follows the tick box.'),
+          known.map((i) => p.values[i].map((x) => field(x.word === '*' ? h('span', {}, pv(p.headers[i]), ': anything filled in') : h('span', {}, pv(p.headers[i]), ': ', pv(x.value)),
+            select(MEANS, v.meanings[i][x.word], (y) => { v.meanings[i][x.word] = y; }))))) : null,
+        mustConfirm() ? check('None of the other columns say who unsubscribed', false, (x) => { v.no_optouts = x; }, h('span', {}, 'Look at these first: ', pv(cols(['prop', 'skip']).map((i) => p.headers[i]).join(', ')), '. If one does, set it to "Subscribed / unsubscribed" above.')) : null);
+    };
     fill(stage, 
-      h('p', {}, pv(num(p.count)), ` ${p.count === 1 ? 'row' : 'rows'} found. Check what each column is.`),
+      h('p', {}, pv(num(p.count)), ` ${p.count === 1 ? 'row' : 'rows'} found. Check what each column is.${p.assisted ? ' Claude filled in the ones it recognised, so look them over.' : ''}`),
       h('div', { class: 'card flush import-map', style: { overflowX: 'auto', maxWidth: '100%' } }, h('table', {},
-        h('thead', {}, h('tr', {}, p.headers.map((hd, i) => h('th', {}, pv(hd), select(MAP, v.mapping[i], (x) => { v.mapping[i] = x; }, { 'aria-label': `Column ${hd}` }))))),
+        h('thead', {}, h('tr', {}, p.headers.map((hd, i) => h('th', {}, pv(hd), select(MAP, v.mapping[i], (x) => { v.mapping[i] = x; drawSaid(); }, { 'aria-label': `Column ${hd}` }))))),
         h('tbody', {}, p.sample.map((r) => h('tr', {}, p.headers.map((_, i) => h('td', {}, pv(r[i] ?? '')))))))),
       field('Add them to a list', select([[0, 'No list'], ...lists.map((l) => [l.id, l.name])], v.list_id, (x) => { v.list_id = Number(x); })),
       h('div', { class: 'card stack' }, h('h3', {}, 'Did these people ask to get email from this brand?'),
-        check('Yes, they signed up for marketing email', v.consent, (x) => { v.consent = x; }, 'Leave this off if you are not sure. People without consent can still get order and account emails, never marketing.'),
+        check('Yes, they signed up for marketing email', v.consent, (x) => { v.consent = x; drawSaid(); }, 'Leave this off if you are not sure. People without consent can still get order and account emails, never marketing.'),
         field('Where they signed up (kept as your record)', input('', (x) => { v.consent_source = x; }, { placeholder: 'e.g. website footer form, 2024 to 2026' })),
-        h('small', {}, hasConsentCol() ? 'A subscribed / unsubscribed column in the file decides row by row and wins over the tick box.' : 'Anyone already unsubscribed here stays unsubscribed.')),
+        h('small', {}, 'Anyone already unsubscribed here stays unsubscribed.')),
       p.mapping.includes('phone') ? h('div', { class: 'card stack' }, h('h3', {}, 'Did these people agree to get marketing texts at these numbers?'),
-        check('Yes, each of them agreed to marketing texts from this brand', v.sms_consent, (x) => { v.sms_consent = x; }, 'Having someone\'s number is not permission to text them. US law needs their written agreement to marketing texts. Leave this off if you are not sure; you can still keep the numbers.'),
+        check('Yes, each of them agreed to marketing texts from this brand', v.sms_consent, (x) => { v.sms_consent = x; drawSaid(); }, 'Having someone\'s number is not permission to text them. US law needs their written agreement to marketing texts. Leave this off if you are not sure; you can still keep the numbers.'),
         h('small', {}, 'An "agreed to texts" column in the file decides row by row and wins over the tick box.')) : null,
+      said,
       check('Start automations for these people', v.trigger_flows, (x) => { v.trigger_flows = x; }, 'Off is right for existing subscribers. Turn it on only if these are new sign-ups who should get your welcome series now.'),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: pick }, 'Back'), h('div', { class: 'grow' }),
         h('button', { class: 'btn primary', onclick: act(async () => {
+          if (cols(['consent']).some((i) => Object.values(v.meanings[i]).includes(''))) throw new Error('Choose what each word means first.');
           const r = await api('POST', B('/import'), v);
           fill(stage, h('h3', {}, 'Import finished'),
             h('dl', { class: 'kv nums' }, h('dt', {}, 'New people'), h('dd', {}, num(r.created)), h('dt', {}, 'Updated'), h('dd', {}, num(r.updated)), h('dt', {}, 'Added to the list'), h('dd', {}, num(r.added_to_list)),
@@ -44,6 +61,7 @@ function importDialog(lists) {
               h('dt', {}, 'Bad email, skipped'), h('dd', {}, r.invalid ? `${num(r.invalid)} (rows ${r.invalid_rows.join(', ')}${r.invalid > r.invalid_rows.length ? '…' : ''})` : '0')),
             h('div', { class: 'row' }, h('div', { class: 'grow' }), h('button', { class: 'btn primary', onclick: () => { m.close(); rerender(); } }, 'Done')));
         }) }, `Import ${num(p.count)} rows`)));
+    drawSaid();
   }
   pick();
 }

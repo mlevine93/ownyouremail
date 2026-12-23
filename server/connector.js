@@ -363,16 +363,18 @@ ${Object.entries({ ...q, _again: '' }).filter(([k]) => k !== '_again' && k !== '
     } },
     { name: 'schedule_campaign', title: 'Schedule a campaign to send', description: 'Approves a campaign and schedules it to send to its whole audience. confirm must be the JSON value true, and only when the owner clearly asked you to send this campaign. It must pass the pre-send check. It goes out no sooner than 30 minutes from now, and the login is emailed a link to cancel it. Only for connections allowed to send. Without confirm, nothing is scheduled.',
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }, scope: 'send',
-      props: { ...C_ID, confirm: { type: 'boolean', description: 'Must be JSON true. Set it only after the owner clearly asked to send this campaign. The text "true" does not count.' }, expected_recipients: { type: 'integer', description: 'The audience_size check_campaign showed. If the audience has changed since, nothing is scheduled.' }, send_at: { type: 'string', description: 'Optional ISO date and time. Anything sooner than 30 minutes from now becomes 30 minutes from now.' } }, required: ['brand_id', 'campaign_id', 'expected_recipients', 'confirm'], run: async (u, a) => {
+      props: { ...C_ID, confirm: { type: 'boolean', description: 'Must be JSON true. Set it only after the owner clearly asked to send this campaign. The text "true" does not count.' }, expected_recipients: { type: 'integer', description: 'The audience_size check_campaign showed. If the audience has changed since, nothing is scheduled.' }, send_at: { type: 'string', description: 'Optional ISO date and time with a time zone, like 2026-12-12T10:00:00-05:00. Ask the owner for their time zone if you do not know it. A time in the past is refused. Anything sooner than 30 minutes from now becomes 30 minutes from now.' } }, required: ['brand_id', 'campaign_id', 'expected_recipients', 'confirm'], run: async (u, a) => {
         const b = bid(a); const c = cid(a);
         if (a.confirm !== true) fail(400, 'confirm must be true. Only pass it when the owner has clearly asked you to send this campaign.');
         if (!Number.isInteger(a.expected_recipients) || a.expected_recipients < 1) fail(400, 'expected_recipients must be the audience_size number from check_campaign.');
         const d = await call(u, 'GET', `/api/admin/b/${b}/campaigns/${c}`);
         // Texts can go live without an email service, so their cancel email might never leave. They are scheduled in the app.
         if (d.campaign.channel !== 'email') fail(400, 'Text message campaigns are scheduled in the app.');
-        const asked = a.send_at ? Date.parse(String(a.send_at)) : NaN;
-        if (a.send_at && !Number.isFinite(asked)) fail(400, 'send_at must be an ISO date and time, like 2026-12-12T15:00:00Z.');
-        const when = Math.max(Number.isFinite(asked) ? asked : 0, app.now() + SEND_DELAY_MS);
+        // Without a time zone the server's own clock would decide, and a past date would send in 30 minutes.
+        const asked = a.send_at ? Date.parse(String(a.send_at)) : app.now();
+        if (!Number.isFinite(asked) || (a.send_at && !/T\d\d:\d\d.*(Z|[+-]\d\d:?\d\d)$/i.test(String(a.send_at)))) fail(400, 'send_at must be an ISO date and time with a time zone, like 2026-12-12T10:00:00-05:00 or 2026-12-12T15:00:00Z.');
+        if (asked < app.now() - 5 * 60e3) fail(400, `send_at is in the past. It is now ${new Date(app.now()).toISOString()}. Check the date with the owner, or leave send_at out to send in 30 minutes.`);
+        const when = Math.max(asked, app.now() + SEND_DELAY_MS);
         const brand = db.get('SELECT id, name, live FROM brands WHERE id = ?', b);
         // The cancel email must be able to reach this login, or nobody hears about the send in time.
         if (brand.live && isSuppressed(app, b, u.email)) fail(400, `Your own address (${u.email}) is on this brand's never-email list, so the cancel email could not reach you. Schedule it in the app instead.`);

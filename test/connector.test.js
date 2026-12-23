@@ -230,6 +230,16 @@ test('connector: sending only with the person\'s tick, 30 minutes out, with a ca
     const later = before + 5 * 3600e3;
     await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id, confirm: true, expected_recipients: 5, send_at: new Date(later).toISOString() });
     assert.equal(t.app.db.get('SELECT scheduled_at FROM campaigns WHERE id = ?', d.campaign_id).scheduled_at, later);
+    // A time without a zone, a bare date, or a time already gone is refused rather than guessed at.
+    await tool(call, 'cancel_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id });
+    const at = (send_at) => tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: d.campaign_id, confirm: true, expected_recipients: 5, send_at });
+    const iso = new Date(later).toISOString();
+    for (const vague of [iso.slice(0, 19), iso.slice(0, 10), 'tomorrow']) { const r = await at(vague); assert.equal(r.isError, true, vague); assert.match(r.content[0].text, /time zone/); }
+    const gone = await at(new Date(before - 365 * 86400e3).toISOString());
+    assert.equal(gone.isError, true); assert.match(gone.content[0].text, /in the past/);
+    assert.equal(t.app.db.get('SELECT status FROM campaigns WHERE id = ?', d.campaign_id).status, 'draft');
+    const zoned = new Date(later - 5 * 3600e3).toISOString().slice(0, 19) + '-05:00';
+    assert.equal(Date.parse((await at(zoned)).structuredContent.sends_at), Math.floor(later / 1000) * 1000);
     // The pre-send rules still apply: placeholder text cannot be scheduled.
     const bad = (await tool(call, 'draft_campaign', { brand_id: t.brandId, subject: 'Hi', blocks: [{ type: 'text', text: 'Hello. [Write your news here]' }] })).structuredContent;
     const unconfirmed = await tool(call, 'schedule_campaign', { brand_id: t.brandId, campaign_id: bad.campaign_id, expected_recipients: 5 });

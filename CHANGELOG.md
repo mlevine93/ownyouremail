@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Importing people keeps opt-outs, whatever the column is called**
+- Before an import is saved, you see what each word in a consent column will do ("Unsubscribed", "Active", a date) and can change it.
+- If you say everyone signed up but no column is marked as consent, the import now asks you to confirm that none of the other columns say who unsubscribed. Before, an unrecognised column (Omnisend's "Email subscription status" was one, and is now known) was ignored and those people were subscribed.
+- Several consent columns can be used at once, such as Mailchimp's unsubscribe and clean dates. The strictest one wins.
+- With `ANTHROPIC_API_KEY` set, Claude reads the columns first and you check its answer. It is never sent rows, emails or phone numbers.
+
+**Connected apps must give a real send time**
+- `schedule_campaign` refuses a time without a time zone and a time in the past. Before, a past date went out in 30 minutes.
+
 **Included sending: 20,000 emails a month, shared by the account**
 - The included monthly allowance is now 20,000 emails (`MANAGED_MONTHLY_LIMIT`, was 10,000), counted across every brand on one hosted account instead of per brand. A brand that is not part of a hosted account counts alone, as before. The shared address keeps its own 1,000 a month per brand.
 

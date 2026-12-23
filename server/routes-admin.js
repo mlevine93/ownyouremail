@@ -482,12 +482,12 @@ export function adminRoutes(r, app) {
     return null;
   });
 
-  r.post(`${B}/import/preview`, ({ body }) => previewImport(str(body.csv, 20e6)), { big: true });
+  r.post(`${B}/import/preview`, ({ body }) => previewImport(app, str(body.csv, 20e6)), { big: true });
   r.post(`${B}/import`, async ({ brand, body }) => {
     if (body.list_id) own('lists', body.list_id, brand.id);
     const result = await importPeopleInChunks(app, brand.id, str(body.csv, 20e6), {
       list_id: Number(body.list_id) || 0, consent: body.consent === true, consent_source: str(body.consent_source, 200) || 'import',
-      mapping: body.mapping, trigger_flows: body.trigger_flows === true, sms_consent: body.sms_consent === true, country: smsSettings(brand).country,
+      mapping: body.mapping, meanings: body.meanings, no_optouts: body.no_optouts === true, trigger_flows: body.trigger_flows === true, sms_consent: body.sms_consent === true, country: smsSettings(brand).country,
     });
     audit(brand.id, 'profiles.import', JSON.stringify({ ...result, invalid_rows: undefined }));
     return result;
