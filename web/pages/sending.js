@@ -248,6 +248,12 @@ export async function campaignPage(id) {
       go2.replaceChildren(...(b.live ? ['Approve and send to ', pv(num(n))] : ['Approve test run (', pv(num(n)), ')']), whenTxt);
     };
     label();
+    // Claude's read arrives after the rest, and says nothing when it is not set up.
+    const read = h('div', { role: 'status' });
+    if (!sms) api('GET', B(`/campaigns/${id}/read`)).then(({ problems: p }) => {
+      if (p) fill(read, p.length ? h('div', { class: 'note warn' }, h('b', {}, 'Claude read it as a subscriber would:'), h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, p.map((x) => h('li', {}, x))),
+        h('small', { style: { display: 'block', marginTop: '6px' } }, 'Advice only. Claude can be wrong.')) : h('small', {}, 'Claude read it as a subscriber would and found nothing to fix.'));
+    }).catch(() => {});
     const m = modal({
       title: 'Review and approve',
       body: h('div', { class: 'stack' },
@@ -261,6 +267,7 @@ export async function campaignPage(id) {
         problems.length ? h('div', { class: 'note bad', role: 'alert' }, h('b', {}, 'Before this can be approved:'), h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, problems.map((p) => h('li', {}, p)))) : null,
         lint.warns.length ? h('div', { class: 'note warn' }, h('b', {}, 'Worth a look before sending:'), h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, lint.warns.map((w) => h('li', {}, w.text))),
           h('small', { style: { display: 'block', marginTop: '6px' } }, 'These do not stop you from sending.')) : null,
+        read,
         n ? h('small', {}, `At ${num(perMin)} a minute this takes ${took} to finish. The pace is set in Settings.`) : null,
         h('div', { class: 'stack', style: { gap: '8px' } },
           h('label', { class: 'check' }, h('input', { type: 'radio', name: 'w', checked: true, onchange: () => { mode = 'now'; label(); } }), 'Start right away'),

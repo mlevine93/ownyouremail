@@ -5,6 +5,7 @@ import { decode } from '../web/richtext.js';
 import { withSignatures } from './sender.js';
 import { audienceProfiles, unengagedIds, canJudgeEngagement, UNENGAGED } from './campaigns.js';
 import { checkDomain } from './dns-check.js';
+import { askClaude } from './llm.js';
 
 // Merge tags this app fills in. render.js also accepts Klaviyo's person.* and organization.*, and a bare
 // {{ name }} it does not know is read from the person's saved details (props).
@@ -45,11 +46,13 @@ const eventTags = (text) => [...new Set([...decodeBraces(text).matchAll(/\{\{\s*
 const TYPO_DOMAINS = new Set(['gmial.com', 'gmai.com', 'gmal.com', 'gamil.com', 'gnail.com', 'gmail.co', 'gmail.con', 'gmaill.com', 'hotmial.com', 'hotmal.com', 'hotmail.co',
   'hotmail.con', 'yaho.com', 'yahooo.com', 'yahoo.co', 'yahoo.con', 'outlok.com', 'outlook.co', 'outlook.con', 'iclod.com', 'icloud.co', 'icloud.con', 'aol.co', 'aol.con']);
 const ROLE_NAMES = new Set(['info', 'admin', 'sales', 'support', 'contact', 'office', 'hello', 'noreply', 'no-reply', 'postmaster', 'webmaster', 'billing', 'abuse', 'help']);
-const SPAMMY = ['act now', '100% free', 'risk-free', 'risk free', 'cash bonus', 'you are a winner', 'you have been selected', 'no catch', 'earn money', '$$$'];
 const plural = (n, one, many = one + 's') => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 const examples = (list) => list.slice(0, 3).join(', ') + (list.length > 3 ? ' and others' : '');
 
-// Content and audience checks. Fast and offline, so the approve step runs them too.
+// The email as one subscriber would get it, with a made-up name filled in.
+const sample = (app, brand, c) => buildEmail(withSignatures(app, brand), c, contextFor(brand, { email: 'sample@example.com', first_name: 'Sam', last_name: 'Lee', props: {} }, { unsubscribe_url: 'https://example.com/u/sample', now: app.now() }), { marketing: true });
+
+// Facts about the content and audience. How the email reads is readCampaign's job. Fast and offline, so the approve step runs them too.
 export function lintCampaign(app, brand, c) {
   const stops = [];
   const warns = [];
@@ -83,14 +86,14 @@ export function lintCampaign(app, brand, c) {
   // Look at the email as a subscriber would get it.
   let built = null;
   try {
-    built = buildEmail(withSignatures(app, brand), c, contextFor(brand, { email: 'sample@example.com', first_name: 'Sam', last_name: 'Lee', props: {} }, { unsubscribe_url: 'https://example.com/u/sample', now: app.now() }), { marketing: true });
+    built = sample(app, brand, c);
   } catch (e) {
     stops.push({ code: 'build_failed', text: `This email could not be put together: ${e.message}` });
   }
   if (built) {
     const html = built.html;
     const seen = new Set(foreign.map((f) => f.tag));
-    const left = [...new Set([...decodeBraces(built.subject + ' ' + html).matchAll(/\*\|\s*[A-Z0-9_:]+\s*\|\*|\{%[^{}]*?%\}|\{\{[^{}]*?\}\}/g)].map((m) => m[0]))].filter((t) => !seen.has(t));
+    const left = [...new Set([...decodeBraces(built.subject + ' ' + html).matchAll(/\*\|\s*[A-Z0-9_:]+\s*\|\*|\[\[\s*[a-z_]+\.[^[\]\n]*\]\]|\{%[^{}]*?%\}|\{\{[^{}]*?\}\}/g)].map((m) => m[0]))].filter((t) => !seen.has(t));
     if (left.length) stops.push({ code: 'leftover_tags', text: `These would show in the email exactly as written: ${examples(left)}. Check the email and any saved signature it uses.` });
     const hrefs = [...html.matchAll(/<a\b[^>]*?\bhref\s*=\s*(["'])(.*?)\1/gi)].map((m) => m[2].trim());
     const dead = hrefs.filter((h) => h === '' || h === '#');
@@ -101,21 +104,10 @@ export function lintCampaign(app, brand, c) {
     if (insecure.length) warns.push({ code: 'http_links', text: `${plural(insecure.length, 'link')} start${insecure.length === 1 ? 's' : ''} with http:// instead of https://. Some inboxes flag those: ${examples(insecure)}.` });
     const kb = Math.round(Buffer.byteLength(html) / 1024);
     if (kb > 90) warns.push({ code: 'size', text: `The email is about ${kb} KB. Gmail cuts emails off at 102 KB (with a "View entire message" link), and tracking adds a little more. Trim it if you can.` });
-    const imgs = (html.match(/<img\b/gi) || []).length;
     const noAlt = [...html.matchAll(/<img\b[^>]*>/gi)].filter((m) => !/\balt\s*=/i.test(m[0])).length;
-    const words = stripHtml(html).replace(/\s+/g, ' ').trim().length;
-    if (imgs && words < 300) warns.push({ code: 'mostly_images', text: 'This email is mostly pictures with little text. Many inboxes hide pictures at first, and picture-only emails are more often sent to spam. Add a few lines of text.' });
     if (noAlt) warns.push({ code: 'no_alt', text: `${plural(noAlt, 'picture')} ${noAlt === 1 ? 'has' : 'have'} no description (alt text), which shows when pictures are blocked.` });
   }
 
-  const subj = String(c.subject || '');
-  const letters = subj.replace(/[^A-Za-z]/g, '');
-  if (subj.length > 80) warns.push({ code: 'long_subject', text: `The subject is ${subj.length} characters. Phones show roughly the first 40 to 60, so put the point first.` });
-  if (letters.length >= 8 && letters === letters.toUpperCase()) warns.push({ code: 'caps_subject', text: 'The subject is all capital letters, which spam filters and readers both dislike.' });
-  if ((subj.match(/!/g) || []).length > 1) warns.push({ code: 'bangs', text: 'The subject has more than one exclamation mark.' });
-  const lower = (subj + ' ' + stripHtml(built?.html || '')).toLowerCase();
-  const hits = SPAMMY.filter((w) => lower.includes(w));
-  if (hits.length) warns.push({ code: 'spammy_words', text: `Phrases spam filters watch for: ${hits.map((w) => `"${w}"`).join(', ')}.` });
   if (!String(c.preheader || '').trim()) warns.push({ code: 'no_preheader', text: 'There is no preview text, so inboxes show the first words of the email instead.' });
 
   // The audience.
@@ -144,4 +136,20 @@ export async function checkCampaignBeforeSend(app, brand, c) {
     } catch { /* a slow lookup never holds up the review */ }
   }
   return out;
+}
+
+// Claude reads the email the way a subscriber would and says what is wrong with it. Advice only: it never blocks a send.
+// null when it is not set up or did not answer. It is sent the email with a made-up name, never who gets it.
+export async function readCampaign(app, brand, c) {
+  if (!app.cfg.anthropicKey || c.channel === 'sms') return null;
+  try {
+    const { html, subject } = sample(app, brand, c);
+    const { problems } = await askClaude(app, `Read this marketing email the way a busy subscriber would, just before it goes out. List only real problems the sender would want to fix first, most serious first, at most five. Each is one short, plain sentence that says what is wrong and quotes the words.
+Look for: leftover notes, placeholders or another tool's merge tags; dates, prices or offers that contradict each other; anything misleading, or that reads like a scam; a subject that does not match the email, or shouts; no clear point or next step; spelling mistakes; pictures doing the work of words.
+Judge what it means, not single words: "no catch" or "free returns" is fine when it is honest. Matters of taste are not problems. Most emails are fine, and then the list is empty.
+"Sam Lee" is a stand-in for each person's own name. The postal address and unsubscribe link are added for them.`,
+    { brand: brand.name, today: new Date(app.now()).toDateString(), subject, second_subject: c.ab_pct > 0 ? c.subject_b : '', preview_text: c.preheader, pictures: (html.match(/<img\b/gi) || []).length, email: stripHtml(html).slice(0, 30000) },
+    { type: 'object', additionalProperties: false, required: ['problems'], properties: { problems: { type: 'array', items: { type: 'string' } } } });
+    return problems.slice(0, 5).map((p) => String(p).slice(0, 400));
+  } catch (e) { app.log('email read:', e.message); return null; }
 }

@@ -332,7 +332,37 @@ ${Object.entries({ ...q, _again: '' }).filter(([k]) => k !== '_again' && k !== '
       const d = await call(u, 'GET', `/api/admin/b/${bid(a)}/flows`);
       return { automations: d.flows.map((f) => ({ ...pick(f, ['id', 'name', 'status', 'kind', 'emails']), runs: f.stats, money: f.money })) };
     } },
-    { name: 'draft_campaign', title: 'Draft a campaign', description: 'Write a new email campaign as a DRAFT. Give blocks, or a plain body. Nothing is sent: the owner reviews and approves it in Own Your Email, using the review_link returned.', annotations: WRITE, scope: 'draft',
+    { name: 'draft_automation', title: 'Draft an automation', description: 'Write an automation (a welcome series, abandoned checkout, thank you, win-back and so on) as a DRAFT, with the finished emails in the brand\'s own voice and no blanks to fill in. Ask the owner for facts you do not have; never make up offers, claims or reviews. Give automation_id to replace a draft you wrote. It cannot be switched on from here: the owner does that in Own Your Email.', annotations: WRITE, scope: 'draft',
+      props: { ...B_ID, automation_id: { type: 'integer', description: 'Only to replace the content of an existing draft' }, name: { type: 'string' },
+        starts_when: { type: 'object', description: 'Give list_id (from list_audiences) to start when someone joins that list, or event to start when something happens. Events a connected Shopify store sends: "Placed Order", "Started Checkout". Others come from the brand\'s own site, such as "Viewed Product" or "Cancelled Subscription".', properties: { list_id: { type: 'integer' }, event: { type: 'string' } } },
+        stops_when: { type: 'string', description: 'Optional event that takes someone out early, such as "Placed Order" for an abandoned checkout' },
+        repeat: { type: 'string', enum: ['once', 'one_at_a_time', 'always'], description: 'once: each person goes through one time ever. one_at_a_time: again, but not while still in it. always: every time it is triggered. Default once.' },
+        steps: { type: 'array', description: 'In order. A wait has amount and unit. An email has subject, preview_text, and body or blocks. Order and checkout events can fill in {{ event.items|default:"your order" }} and, for Started Checkout, a button to {{ event.checkout_url }}.', items: { type: 'object', properties: {
+          type: { type: 'string', enum: ['wait', 'email'] }, amount: { type: 'integer', minimum: 0 }, unit: { type: 'string', enum: ['minutes', 'hours', 'days'] },
+          name: { type: 'string', description: 'Internal name of the email' }, subject: { type: 'string' }, preview_text: CONTENT.preview_text, body: CONTENT.body, blocks: BLOCKS }, required: ['type'] } } },
+      required: ['brand_id', 'name', 'starts_when', 'steps'], run: async (u, a) => {
+        const b = bid(a);
+        if (!Array.isArray(a.steps) || !a.steps.length) fail(400, 'Give the steps: at least one email.');
+        const steps = a.steps.map((s) => {
+          if (s?.type === 'wait') return { type: 'delay', amount: s.amount, unit: s.unit };
+          if (s?.type !== 'email') fail(400, 'Each step is a wait or an email.');
+          const e = withBody(s);
+          if (!String(e.subject || '').trim() || !Array.isArray(e.blocks) || !e.blocks.length) fail(400, 'Each email needs a subject, and its content as blocks or body.');
+          return { type: 'email', name: e.name, subject: e.subject, preheader: e.preview_text, mode: 'blocks', blocks: e.blocks };
+        });
+        const list = a.starts_when?.list_id ? (await resolveLists(u, b, [a.starts_when.list_id]))[0] : 0;
+        // Always marketing: mail that skips the unsubscribe link is for the owner to choose in the app.
+        const body = { name: a.name, kind: 'marketing', trigger: list ? { type: 'list_join', list_id: list } : { type: 'event', event: a.starts_when?.event }, reentry: a.repeat || 'once', exit_event: a.stops_when || '', steps };
+        let id = a.automation_id;
+        if (id) {
+          if (!Number.isInteger(id)) fail(400, 'automation_id must be a number from list_automations.');
+          if ((await call(u, 'GET', `/api/admin/b/${b}/flows/${id}`)).flow.status !== 'draft') fail(400, 'Only a draft can be replaced. This automation has been switched on before, so the owner edits it in the app.');
+          await call(u, 'PATCH', `/api/admin/b/${b}/flows/${id}`, body);
+        } else ({ id } = await call(u, 'POST', `/api/admin/b/${b}/flows`, body));
+        const d = await call(u, 'GET', `/api/admin/b/${b}/flows/${id}`);
+        return { automation_id: id, status: d.flow.status, must_fix: d.problems, review_link: `${base}/?signin#/b/${b}/flows/${id}`, note: 'Saved as a draft. It sends nothing until the owner opens the review link and switches it on.' };
+      } },
+    { name: 'draft_campaign', title: 'Draft a campaign', description: 'Write a new email campaign as a DRAFT. Give blocks, or a plain body. When bringing an email over from another tool, rewrite its merge tags as ours: {{ first_name|default:"there" }}, {{ last_name }}, {{ email }}, {{ brand.name }}, and {{ name }} for any other saved detail. Drop its unsubscribe link and postal address, which are added for you. Nothing is sent: the owner reviews and approves it in Own Your Email, using the review_link returned.', annotations: WRITE, scope: 'draft',
       props: { ...B_ID, ...CONTENT }, required: ['brand_id', 'subject'], run: async (u, a) => {
         const b = bid(a);
         const content = withBody(a);
@@ -348,7 +378,7 @@ ${Object.entries({ ...q, _again: '' }).filter(([k]) => k !== '_again' && k !== '
         const d = await call(u, 'GET', `/api/admin/b/${b}/campaigns/${c}`);
         return { campaign_id: c, status: d.campaign.status, audience_size: d.audience.eligible, review_link: reviewLink(b, c) };
       } },
-    { name: 'check_campaign', title: 'Check a campaign before sending', description: 'Runs the pre-send check on a campaign: problems that would stop approval, warnings worth a look, and how many people it would reach.', annotations: READ, props: C_ID, required: ['brand_id', 'campaign_id'], run: async (u, a) => {
+    { name: 'check_campaign', title: 'Check a campaign before sending', description: 'Runs the pre-send check on a campaign: problems that would stop approval, warnings worth a look, and how many people it would reach. It checks facts only (tags, links, size, audience). How the email reads is yours to judge: get it with campaign_report, read it as a busy subscriber would, and tell the owner about anything misleading, contradictory (dates, prices, offers), left unfinished, misspelled, or without a clear next step. Judge the meaning, not single words.', annotations: READ, props: C_ID, required: ['brand_id', 'campaign_id'], run: async (u, a) => {
       const b = bid(a); const c = cid(a);
       const [d, check] = [await call(u, 'GET', `/api/admin/b/${b}/campaigns/${c}`), await call(u, 'GET', `/api/admin/b/${b}/campaigns/${c}/check`)];
       return { status: d.campaign.status, audience_size: d.audience.eligible, left_out: d.audience.left_out, must_fix: check.stops.map((x) => x.text), worth_a_look: check.warns.map((x) => x.text), review_link: reviewLink(b, c) };
@@ -439,7 +469,7 @@ ${Object.entries({ ...q, _again: '' }).filter(([k]) => k !== '_again' && k !== '
     };
     const out = await handleMcp(body, {
       user, tools: TOOLS, serverInfo: { name: 'own-your-email', title: 'Own Your Email', version }, scopeDenied, log: (...a) => app.log(...a),
-      instructions: (u) => `Own Your Email is email marketing for small businesses. Use list_brands first to get brand ids. You can read results and people, add or update a subscriber (set consent to true only when they actually opted in), and write draft campaigns with a subject and a body. Nothing is sent by drafting. ${u.scope.includes('send') ? 'This connection may schedule a campaign with schedule_campaign: only do that when the owner clearly asks you to send it, after check_campaign shows nothing to fix. Pass confirm true, and pass audience_size as expected_recipients. It goes out 30 minutes later at the earliest, and the owner is emailed a cancel link.' : 'This connection cannot send a campaign: give the owner the review_link so they approve it themselves.'}`,
+      instructions: (u) => `Own Your Email is email marketing for small businesses. Use list_brands first to get brand ids. You can read results and people, add or update a subscriber (set consent to true only when they actually opted in), and write draft campaigns and draft automations. Nothing is sent by drafting. ${u.scope.includes('send') ? 'This connection may schedule a campaign with schedule_campaign: only do that when the owner clearly asks you to send it, after check_campaign shows nothing to fix. Pass confirm true, and pass audience_size as expected_recipients. It goes out 30 minutes later at the earliest, and the owner is emailed a cancel link.' : 'This connection cannot send a campaign: give the owner the review_link so they approve it themselves.'}`,
     });
     writeMcp(res, { httpStatus: out.httpStatus, body: out.body, mode, headers: CORS });
     return null;
