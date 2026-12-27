@@ -6,6 +6,7 @@ import { withSignatures } from './sender.js';
 import { audienceProfiles, unengagedIds, canJudgeEngagement, UNENGAGED } from './campaigns.js';
 import { checkDomain } from './dns-check.js';
 import { askClaude } from './llm.js';
+import { campaignDays, campaignLimits } from './limits.js';
 
 // Merge tags this app fills in. render.js also accepts Klaviyo's person.* and organization.*, and a bare
 // {{ name }} it does not know is read from the person's saved details (props).
@@ -127,6 +128,12 @@ export function lintCampaign(app, brand, c) {
 // The full check for the review screen: everything above plus the domain's SPF, DKIM and DMARC records.
 export async function checkCampaignBeforeSend(app, brand, c) {
   const out = lintCampaign(app, brand, c);
+  if (c.channel !== 'sms' && brand.live) {
+    const days = campaignDays(app, audienceProfiles(app, brand.id, c.audience, 'email').eligible.length);
+    const { daily, monthly } = campaignLimits(app);
+    const cap = [daily && `${daily.toLocaleString('en-US')} emails a day`, monthly && `${monthly.toLocaleString('en-US')} a month`].filter(Boolean).join(' and ');
+    if (days > 1) out.warns.unshift({ code: 'send_limit', text: `This will take at least ${days} days to reach everyone. Campaigns stop at ${cap} across all brands. If the email has a deadline in it, send to fewer people or start earlier.` });
+  }
   if (c.channel !== 'sms' && brand.from_email && app.cfg.lintDns !== false) {
     try {
       const timeout = new Promise((_, j) => setTimeout(() => j(new Error('timeout')), 6000));

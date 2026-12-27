@@ -21,6 +21,7 @@ import { productPicker, samplePicker } from './products.js';
 import { lintCampaign, checkCampaignBeforeSend, readCampaign } from './linter.js';
 import { RECIPES } from './recipes.js';
 import { brandRevenue } from './revenue.js';
+import { campaignLimits, saveCampaignLimits, campaignWait, emailsUsed } from './limits.js';
 const SHOPIFY_EVENTS = ['Placed Order', 'Started Checkout'];
 import { exportBrand, importBrand } from './portable.js';
 import { repliesAdminRoutes } from './replies.js';
@@ -626,6 +627,15 @@ export function adminRoutes(r, app) {
     audit(brand.id, 'managed.shared_resumed');
     return { ok: true };
   }, { owner: true });
+  // The campaign limit, shared by every brand on this copy.
+  const limitsOut = () => { const used = emailsUsed(app); const n = (x) => (Number.isFinite(x) ? x : null); return { ...campaignLimits(app), used_today: n(used.day), used_this_month: n(used.month) }; };
+  r.get(`${A}/campaign-limits`, limitsOut, { owner: true });
+  r.post(`${A}/campaign-limits`, ({ body }) => {
+    for (const k of ['daily', 'monthly']) if (!Number.isInteger(body[k]) || body[k] < 0) fail(400, 'Use whole numbers. 0 means no limit.');
+    const v = saveCampaignLimits(app, body);
+    audit(null, 'campaign_limits', `${v.daily} a day, ${v.monthly} a month`);
+    return limitsOut();
+  }, { owner: true });
   // The owner's one-time setup of the shared domain on the install's sending account: shows the DNS records to add once.
   r.get(`${A}/shared-domain`, async () => {
     if (!sharedOn(app)) fail(404, 'Not found.');
@@ -819,6 +829,7 @@ export function adminRoutes(r, app) {
       .map((p) => ({ id: p.id, name: [p.first_name, p.last_name].filter(Boolean).join(' '), email: p.email, phone: c.channel === 'sms' ? p.phone : undefined }));
     return { campaign: campaignOut(c), stats: campaignStats(app, c.id), audience: { eligible: aud.eligible.length, total: aud.total, left_out: aud.left_out, unengaged: aud.unengaged, who },
       paused: pause ? { until: pause.until, reason: pause.reason } : null,
+      limit_wait: brand.live && c.channel !== 'sms' && ['sending', 'testing'].includes(c.status) ? campaignWait(app) : null,
       send_paused: db.get('SELECT send_paused FROM brands WHERE id = ?', brand.id).send_paused };
   });
   // The pre-send check shown on the review screen. Stops block approval; warnings are advice.

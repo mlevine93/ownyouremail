@@ -330,6 +330,19 @@ await fetch("${base}/api/v1/identify", {
   drawSigs();
 
   const panels = {};
+  // One limit for the whole copy, so only its owner sees it.
+  const limitCard = state.role === 'owner' ? h('div', { class: 'card stack' }) : null;
+  const drawLimits = (l) => {
+    const next = { daily: l.daily, monthly: l.monthly };
+    const box = (key, label) => field(label, input(l[key] || '', (x) => { next[key] = Number(x) || 0; }, { type: 'number', min: 0, step: 1, placeholder: 'No limit' }));
+    fill(limitCard, h('h2', {}, 'Leave room for everyday email'),
+      h('p', { class: 'muted', style: { margin: 0 } }, 'Campaigns stop for the day when all your brands together have sent this many emails, and continue the next day. Welcome emails, receipts and tests keep going. This applies to every brand.'),
+      h('div', { class: 'grid cols-2' }, box('daily', 'Stop campaigns at this many emails a day'), box('monthly', 'And this many a month')),
+      h('small', { class: 'muted' }, hide(`Used so far: ${l.used_today == null ? 'all' : num(l.used_today)} today, ${l.used_this_month == null ? 'all' : num(l.used_this_month)} this month. `), "Resend's free plan allows 100 a day and 3,000 a month."),
+      h('div', { class: 'row' }, h('div', { class: 'grow' }), h('button', { class: 'btn primary', onclick: act(async () => { drawLimits(await api('POST', '/api/admin/campaign-limits', next)); toast('Limit saved.'); }) }, 'Save limit')));
+  };
+  if (limitCard) api('GET', '/api/admin/campaign-limits').then(drawLimits).catch((e) => fill(limitCard, h('div', { class: 'note bad' }, e.message)));
+
   const tabButtons = TABS.map(([key, label]) => h('button', { type: 'button', role: 'tab', id: 'tab-' + key, 'aria-controls': 'panel-' + key, 'aria-selected': String(key === memo.tab), tabindex: key === memo.tab ? '0' : '-1',
     onclick: () => show(key), onkeydown: (e) => {
       const i = TABS.findIndex(([k]) => k === key);
@@ -378,7 +391,7 @@ await fetch("${base}/api/v1/identify", {
         h('p', { class: 'muted', style: { margin: 0 } }, 'Three records decide whether inboxes trust mail from your address.'),
         h('div', { class: 'row' }, h('div', { class: 'grow' }, input('', (x) => { selector = x.trim(); }, { placeholder: 'DKIM selector (optional)', 'aria-label': 'DKIM selector', style: 'margin:0' })), h('button', { class: 'btn', onclick: runDns }, 'Check my domain')),
         dnsBox),
-      liveCard),
+      limitCard, liveCard),
     panel('texts', h('div', { class: 'card stack', id: 'texts' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Text messages'), pill(b.sms_provider === 'none' ? 'draft' : 'live', b.sms_provider === 'none' ? 'Not connected' : 'Connected')),
       h('p', { class: 'muted', style: { margin: 0 } }, 'Send texts in campaigns and automations, alongside email. Texts need their own permission from each person: an email subscriber has not agreed to texts.'),
       smsBox)),

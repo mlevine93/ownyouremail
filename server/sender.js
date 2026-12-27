@@ -12,6 +12,7 @@ import { sendSmtp } from './providers/smtp.js';
 import { managedBlock, managedSendConfig } from './managed.js';
 import { brandPaused, onReport, checkCampaign } from './breaker.js';
 import { productPicker, samplePicker } from './products.js';
+import { campaignWait, noteUsage } from './limits.js';
 
 export const PROVIDERS = {
   resend: { label: 'Resend', fields: ['api_key'], secret: ['api_key'], send: sendResend },
@@ -294,7 +295,9 @@ async function deliver(app, msg) {
       from: fromHeader(plan.brand, plan.fromName), to: msg.to_email, replyTo: plan.replyTo || plan.brand.reply_to || '',
       subject: plan.subject, html: plan.html, text: plan.text, headers: plan.headers, idempotencyKey: msg.token,
     }));
+    noteUsage(app, res?.usage);
   } catch (e) {
+    noteUsage(app, e.usage);
     // The person was erased while this was in flight: record nothing that could hold their details, and never retry.
     if (db.get('SELECT to_email AS v FROM messages WHERE id = ?', msg.id)?.v === '') {
       db.run(`UPDATE messages SET status = 'failed', reason = '' WHERE id = ?`, msg.id);
@@ -435,6 +438,8 @@ export async function tickSender(app) {
             AND (campaign_id IS NULL OR campaign_id NOT IN (SELECT id FROM campaigns WHERE status = 'paused')) ORDER BY (campaign_id IS NOT NULL), send_after, id LIMIT ?`, brand.id, channel, now, Math.min(room, 200));
         for (const msg of batch) {
           if (app.stopping) return handled;
+          // The campaign limit is reached: campaign mail keeps its place in line. It sorts last, so nothing else is behind it.
+          if (live && channel === 'email' && msg.campaign_id && campaignWait(app)) break;
           await deliver(app, msg); handled++;
           // Give the web pages a turn, so the app stays responsive while a big campaign goes out.
           if (handled % 10 === 0) await new Promise((r) => setImmediate(r));

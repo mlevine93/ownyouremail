@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A limit that leaves room for everyday email**
+- Settings, Sending has a new owner setting: stop campaigns once all brands together have sent a set number of emails in a day or month. Waiting campaign emails keep their place and continue the next day. Welcomes, receipts and tests are not held. It is off until you set it.
+- With Resend, the count also includes email other apps sent from the same account, as Resend reports it.
+- Review and approve says how many days a campaign needs when the limit stretches it, and so does a connected app's pre-send check.
+
 **Claude reads your email before it goes out**
 - With `ANTHROPIC_API_KEY` set, Review and approve shows what a subscriber would trip over: leftover notes, dates or offers that disagree, anything misleading. It is advice and never stops a send.
 - This replaces the fixed lists for "spam words", capital letters, exclamation marks, long subjects and picture-heavy emails, which flagged honest emails and missed bad ones. Checks of plain facts (tags, links, size, domain records, audience) stay. A connected assistant is asked to do the same read itself.
