@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**A warning when email stops**
+- `/api/health` lists `problems`: email the sending service has not taken for 15 minutes, emails that keep failing, marketing paused for bounces or spam reports, a campaign that stopped itself, sending on hold, and a daily backup that failed or is over 36 hours old. It never names a brand or an address.
+- `/api/health/alerts` gives the same answer with a 503 when there is a problem, for an uptime checker. `/api/health` keeps its status code, so a paused brand cannot block a deploy.
+
 **A limit that leaves room for everyday email**
 - Settings, Sending has a new owner setting: stop campaigns once all brands together have sent a set number of emails in a day or month. Waiting campaign emails keep their place and continue the next day. Welcomes, receipts and tests are not held. It is off until you set it.
 - With Resend, the count also includes email other apps sent from the same account, as Resend reports it.
