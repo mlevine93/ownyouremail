@@ -19,6 +19,8 @@ Free plans as of December 2026. They change, so check each provider's own page b
 
 **Outgrowing a free plan** happens when your list passes a few hundred people and you send to all of them at once. Paid plans at these services start at roughly $10 to $20 a month; check each one's pricing page.
 
+**Leaving room for everyday email:** one campaign can use up a whole day of a free plan, and then welcome emails, receipts and any other app on the same account are refused until the next day. In Settings, Sending, the owner can set how many emails a day (and a month) campaigns stop at. It counts every email from every brand on this copy, or Resend's own count for the account when that is higher. Days end at midnight UTC, as Resend counts them. On Resend's free plan, 50 a day keeps half free. If your brands use separate sending accounts, they still share this one limit.
+
 Avoid your everyday mailbox for anything but tiny lists. Bulk mail from it can get the mailbox flagged, and then your normal email suffers too.
 
 ## Included sending (hosted copies)
