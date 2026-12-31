@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/index.js';
 
@@ -7,8 +8,23 @@ async function start(landing) {
   const cfg = { port: 0, host: '127.0.0.1', publicUrl: 'https://mail.example.test', secret: 'test-secret', isLocal: false, setupToken: 'setup-code', tickMs: 1e9, dbFile: ':memory:', trustProxy: false, dataDir: '', landing };
   const inst = createApp(cfg, { db: openDb(':memory:'), now: () => Date.UTC(2026, 0, 1), log: () => {} });
   const { port } = await inst.start();
-  return { inst, base: `http://127.0.0.1:${port}`, get: (p) => fetch(`http://127.0.0.1:${port}${p}`) };
+  const base = `http://127.0.0.1:${port}`;
+  // Host has to be set on the request itself: fetch() will not send a made-up Host header.
+  const call = (p, { method = 'GET', headers = {}, body } = {}) => new Promise((resolve, reject) => {
+    const u = new URL(p, base);
+    const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
+  return { inst, base, port, call, get: (p) => fetch(`${base}${p}`) };
 }
+
+const PUBLIC_PAGES = ['/welcome', '/klaviyo-alternative', '/mailchimp-alternative', '/omnisend-alternative', '/guides/klaviyo-active-profiles', '/guides/move-from-klaviyo'];
 
 test('the landing page is off unless LANDING turns it on', async () => {
   const off = await start('');
@@ -125,11 +141,91 @@ test('with the landing page on, a signed-out visitor to / is sent to it; /?signi
   const on = await start('on');
   try {
     const home = await fetch(on.base + '/', { redirect: 'manual' });
-    assert.equal(home.status, 302);
+    assert.equal(home.status, 301);
     assert.equal(home.headers.get('location'), '/welcome');
+    assert.equal(home.headers.get('cache-control'), 'no-store');
+    assert.equal(home.headers.get('vary'), 'Cookie');
+    const tagged = await fetch(on.base + '/?utm_source=newsletter&utm_campaign=jan', { redirect: 'manual' });
+    assert.equal(tagged.status, 301);
+    assert.equal(tagged.headers.get('location'), '/welcome?utm_source=newsletter&utm_campaign=jan');
     assert.equal((await fetch(on.base + '/?signin', { redirect: 'manual' })).status, 200);
     assert.equal((await fetch(on.base + '/', { redirect: 'manual', headers: { cookie: 'mailroom_session=anything' } })).status, 200);
   } finally { await on.inst.stop(); }
   const review = await start('review');
   try { assert.equal((await fetch(review.base + '/', { redirect: 'manual' })).status, 200); } finally { await review.inst.stop(); }
+});
+
+test('www and trailing-slash copies of the public pages permanently redirect to the apex address', async () => {
+  const on = await start('on');
+  try {
+    for (const p of PUBLIC_PAGES) {
+      const slash = await on.call(p + '/?utm_source=ad');
+      assert.equal(slash.status, 301, p + '/');
+      assert.equal(slash.headers.location, p + '?utm_source=ad', p + '/ keeps the query string');
+      const www = await on.call(p + '?utm_source=ad', { headers: { Host: 'www.mail.example.test' } });
+      assert.equal(www.status, 301, 'www ' + p);
+      assert.equal(www.headers.location, 'https://mail.example.test' + p + '?utm_source=ad');
+      const both = await on.call(p + '/?utm_source=ad', { headers: { Host: 'www.mail.example.test' } });
+      assert.equal(both.status, 301, 'www ' + p + '/');
+      assert.equal(both.headers.location, 'https://mail.example.test' + p + '?utm_source=ad');
+      const liveWww = await on.call(p, { headers: { Host: 'www.ownyouremail.io' } });
+      assert.equal(liveWww.status, 301, 'www.ownyouremail.io ' + p);
+      assert.equal(liveWww.headers.location, 'https://ownyouremail.io' + p);
+    }
+    for (const p of ['/robots.txt', '/sitemap.xml', '/llms.txt']) {
+      const slash = await on.call(p + '/');
+      assert.equal(slash.status, 301, p + '/');
+      assert.equal(slash.headers.location, p);
+    }
+    const wwwHome = await on.call('/?signin=1', { headers: { Host: 'WWW.mail.example.test:443' } });
+    assert.equal(wwwHome.status, 301);
+    assert.equal(wwwHome.headers.location, 'https://mail.example.test/?signin=1');
+    const wwwHead = await on.call('/welcome', { method: 'HEAD', headers: { Host: 'www.mail.example.test' } });
+    assert.equal(wwwHead.status, 301);
+    assert.equal(wwwHead.headers.location, 'https://mail.example.test/welcome');
+    assert.equal(wwwHead.body.length, 0);
+    // These addresses must keep working as they are: forms, APIs, checkout, and writes.
+    assert.equal((await on.call('/api/health', { headers: { Host: 'www.mail.example.test' } })).status, 200);
+    assert.equal((await on.call('/api/health/')).status, 200, 'API trailing slashes still match, they do not redirect');
+    assert.notEqual((await on.call('/start', { headers: { Host: 'www.mail.example.test' } })).status, 301, '/start is not rewritten to the apex');
+    for (const p of ['/f/not-a-form', '/u/not-a-person', '/t/c/not-a-click', '/hooks/resend/not-a-hook']) {
+      assert.notEqual((await on.call(p, { headers: { Host: 'www.mail.example.test' } })).status, 301, p + ' is not rewritten');
+      assert.notEqual((await on.call(p + '/')).status, 301, p + '/ is not rewritten');
+    }
+    const posted = await on.call('/welcome', { method: 'POST', headers: { Host: 'www.mail.example.test', 'Content-Type': 'application/json' }, body: '{}' });
+    assert.notEqual(posted.status, 301, 'POST is not redirected');
+    const apex = await on.call('/welcome');
+    assert.equal(apex.status, 200);
+    assert.match(apex.body.toString('utf8'), /<link rel="canonical" href="https:\/\/ownyouremail.io\/welcome">/);
+  } finally { await on.inst.stop(); }
+
+  const off = await start('');
+  try {
+    assert.equal((await off.call('/welcome/', { headers: { Host: 'www.mail.example.test' } })).status, 404, 'self-hosted copies do not redirect');
+    assert.equal((await off.call('/', { headers: { Host: 'www.mail.example.test' } })).status, 200);
+  } finally { await off.inst.stop(); }
+});
+
+test('HEAD on a public page matches GET and sends no body', async () => {
+  const on = await start('on');
+  try {
+    for (const p of [...PUBLIC_PAGES, '/robots.txt', '/sitemap.xml', '/landing.css']) {
+      const get = await on.call(p);
+      const head = await on.call(p, { method: 'HEAD' });
+      assert.equal(get.status, 200, p);
+      assert.equal(head.status, 200, 'HEAD ' + p);
+      assert.equal(head.headers['content-type'], get.headers['content-type'], p);
+      assert.equal(head.body.length, 0, 'HEAD ' + p + ' has no body');
+      if (get.headers['content-length']) assert.equal(head.headers['content-length'], get.headers['content-length'], p);
+    }
+    const home = await on.call('/', { method: 'HEAD' });
+    assert.equal(home.status, 301);
+    assert.equal(home.headers.location, '/welcome');
+    assert.equal(home.body.length, 0);
+    assert.equal((await on.call('/?signin', { method: 'HEAD' })).status, 200);
+    assert.equal((await on.call('/api/health', { method: 'HEAD' })).status, 404, 'HEAD is only added for the public pages');
+  } finally { await on.inst.stop(); }
+
+  const off = await start('');
+  try { assert.equal((await off.call('/', { method: 'HEAD' })).status, 404, 'self-hosted HEAD stays as it was'); } finally { await off.inst.stop(); }
 });

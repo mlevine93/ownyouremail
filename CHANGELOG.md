@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**One address for each public page**
+- On the hosted site, `www` and a trailing slash now permanently redirect to the same page on `https://ownyouremail.io`, and keep any query string. Self-hosted copies are unchanged.
+- A signed-out visit to `/` now uses a permanent redirect to `/welcome`. Signed-in visits and `/?signin` still open the app.
+- A HEAD request to a public page now gets the same answer as GET, without the page body.
+
 **A warning when email stops**
 - `/api/health` lists `problems`: email the sending service has not taken for 15 minutes, emails that keep failing, marketing paused for bounces or spam reports, a campaign that stopped itself, sending on hold, and a daily backup that failed or is over 36 hours old. It never names a brand or an address.
 - `/api/health/alerts` gives the same answer with a 503 when there is a problem, for an uptime checker. `/api/health` keeps its status code, so a paused brand cannot block a deploy.

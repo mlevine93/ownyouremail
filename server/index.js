@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { makeSecrets, rand, sha, hashPassword, verifyPassword, needsRehash, dummyHash } from './crypto.js';
-import { createRouter, parseBody, cookies, clientIp, createLimiter, serveStatic, sendJson, sendHtml, HttpError, fail } from './http.js';
+import { createRouter, parseBody, cookies, clientIp, createLimiter, serveStatic, sendJson, sendHtml, omitBody, HttpError, fail } from './http.js';
 import { adminRoutes } from './routes-admin.js';
 import { publicRoutes } from './routes-public.js';
 import { tickFlows } from './flows.js';
@@ -233,25 +233,65 @@ export function createApp(cfg, overrides = {}) {
 
   const webRoot = path.join(ROOT, 'web');
   const APP_CSP = "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; frame-src 'self' about:; object-src 'none'; base-uri 'none'; form-action 'self'";
+  // Public marketing addresses. Search engines should see one copy of each, on the apex host and without a trailing slash.
+  const PUBLIC_SITE_PATHS = new Set([
+    '/', '/welcome', '/klaviyo-alternative', '/mailchimp-alternative', '/omnisend-alternative',
+    '/guides/klaviyo-active-profiles', '/guides/move-from-klaviyo',
+    '/landing.css', '/landing.js', '/klaviyo.js', '/favicon.svg', '/og.png', '/llms.txt', '/robots.txt', '/sitemap.xml',
+  ]);
+  const landingMode = () => {
+    const v = String(cfg.landing ?? process.env.LANDING ?? '').trim().toLowerCase();
+    return v === 'on' || v === 'review' ? v : '';
+  };
+  const isPublicSitePath = (pathname) => PUBLIC_SITE_PATHS.has(pathname) || /^\/welcome\/shots\/[A-Za-z0-9._-]+$/.test(pathname);
+  const requestHost = (req) => String(req.headers.host || '').replace(/:\d+$/, '').replace(/\.$/, '').toLowerCase();
+  // Only the hosted public site: a self-hosted copy has LANDING off, and a request that is not the www alias is left alone.
+  const wwwCanonicalOrigin = (req) => {
+    const host = requestHost(req);
+    if (host === 'www.ownyouremail.io') return 'https://ownyouremail.io';
+    try {
+      const apex = new URL(cfg.publicUrl);
+      if (apex.hostname && host === `www.${apex.hostname.toLowerCase()}`) return apex.origin;
+    } catch { /* a broken PUBLIC_URL cannot name a www alias */ }
+    return '';
+  };
 
   // Owner-only routes. A few are also open to a paying hosted customer, who runs their own brands (customerOk).
   const ownerOk = (found, user) => !found.opts.owner || user.role === 'owner' || (!!found.opts.customerOk && isHostedCustomer(app, user));
 
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
+    const rawPath = url.pathname;
     // One spelling per address: "/api/login/" is "/api/login", so no check can be dodged with a trailing slash.
-    const pathname = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') || '/' : url.pathname;
+    const pathname = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') || '/' : rawPath;
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
     res.setHeader('Referrer-Policy', 'same-origin');
+    const landing = landingMode();
+    const publicSite = !!landing && isPublicSitePath(pathname);
+    // HEAD on the public pages is the same as GET, without a body. Other HEAD requests stay unmatched, as before.
+    const readMethod = req.method === 'HEAD' && landing && (publicSite || pathname === '/') ? 'GET' : req.method;
+    if (readMethod !== req.method) omitBody(res);
+    // www and a trailing slash are duplicate copies of a public page. Send GET and HEAD to the one canonical address.
+    // POST, webhooks, forms, tracking, unsubscribe, /api/ and /start are left alone so those links keep working.
+    if ((req.method === 'GET' || req.method === 'HEAD') && publicSite) {
+      const wwwOrigin = wwwCanonicalOrigin(req);
+      const slash = rawPath !== pathname && pathname !== '/';
+      if (wwwOrigin || slash) {
+        const dest = (wwwOrigin || '') + pathname + url.search;
+        res.writeHead(301, { Location: dest, 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+    }
     // With the public page switched on, a visitor who is not signed in sees it first. "/?signin" always opens the app.
-    if (req.method === 'GET' && pathname === '/' && String(cfg.landing ?? process.env.LANDING ?? '').trim().toLowerCase() === 'on' && !cookies(req)[COOKIE] && !url.searchParams.has('signin')) {
-      res.writeHead(302, { Location: '/welcome', 'Cache-Control': 'no-store' });
+    // The same address still opens the app when a session cookie is present, so this stays uncached.
+    if (readMethod === 'GET' && pathname === '/' && landing === 'on' && !cookies(req)[COOKIE] && !url.searchParams.has('signin')) {
+      res.writeHead(301, { Location: '/welcome' + url.search, 'Cache-Control': 'no-store', Vary: 'Cookie' });
       return res.end();
     }
-    const found = router.match(req.method, pathname);
+    const found = router.match(readMethod, pathname);
     if (!found) {
-      if (req.method === 'GET' && !pathname.startsWith('/api/')) {
+      if (readMethod === 'GET' && !pathname.startsWith('/api/')) {
         res.setHeader('X-Frame-Options', 'DENY');
         res.setHeader('Content-Security-Policy', APP_CSP);
         if (serveStatic(webRoot, pathname, res)) return;
