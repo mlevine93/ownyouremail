@@ -13,6 +13,7 @@ import { managedBlock, managedSendConfig } from './managed.js';
 import { brandPaused, onReport, checkCampaign } from './breaker.js';
 import { productPicker, samplePicker } from './products.js';
 import { campaignWait, noteUsage } from './limits.js';
+import { noteStuck, noteSent } from './alerts.js';
 
 export const PROVIDERS = {
   resend: { label: 'Resend', fields: ['api_key'], secret: ['api_key'], send: sendResend },
@@ -240,6 +241,7 @@ async function deliver(app, msg) {
         return 'fail';
       }
       db.run(`UPDATE messages SET reason = ?, send_after = ? WHERE id = ? AND status = 'queued'`, 'waiting: ' + block.reason, block.until, msg.id);
+      noteStuck(app, plan.brand.id);
       return 'hold';
     }
     sendCfg = managedSendConfig(app);
@@ -296,6 +298,7 @@ async function deliver(app, msg) {
       subject: plan.subject, html: plan.html, text: plan.text, headers: plan.headers, idempotencyKey: msg.token,
     }));
     noteUsage(app, res?.usage);
+    noteSent(app, plan.brand.id);
   } catch (e) {
     noteUsage(app, e.usage);
     // The person was erased while this was in flight: record nothing that could hold their details, and never retry.
@@ -315,6 +318,7 @@ async function deliver(app, msg) {
       const wait = e.retryAfter || (/429/.test(reason) ? 60e3 : 15 * 60e3);
       pausesOf(app).set(plan.brand.id + ':email', { until: app.now() + wait, reason });
       db.run(`UPDATE messages SET status = 'queued', attempts = ?, reason = ?, send_after = ? WHERE id = ?`, msg.attempts, 'waiting: ' + reason, app.now() + wait, msg.id);
+      noteStuck(app, plan.brand.id);
       app.log('sending paused for brand', plan.brand.id, reason);
       return 'retry';
     }
@@ -332,6 +336,7 @@ async function deliver(app, msg) {
       return 'fail';
     }
     // A clear "did not send" answer from the service: safe to try again later.
+    noteStuck(app, plan.brand.id);
     db.run(`UPDATE messages SET status = 'queued', reason = ?, send_after = ? WHERE id = ?`, 'will retry: ' + reason, app.now() + Math.min(2 ** Math.min(attempts, 5), 30) * 60e3, msg.id);
     return 'retry';
   }

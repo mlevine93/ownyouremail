@@ -15,6 +15,7 @@ import { tickSender, recoverInterrupted, pruneBodies } from './sender.js';
 import { normEmail, validEmail } from './audience.js';
 import { accountRoutes, canSeeBrand } from './accounts.js';
 import { tickBackup, lastBackupAt } from './backup.js';
+import { problems } from './alerts.js';
 import { managedConfig } from './managed.js';
 import { shopifyRoutes, tickShopify } from './shopify.js';
 import { connectorRoutes } from './connector.js';
@@ -131,7 +132,7 @@ export function createApp(cfg, overrides = {}) {
   // ---- sign-in ----
   // For the host's health check: answers once the database is open.
   // Also says whether the background worker (which sends mail and moves automations along) is still ticking.
-  router.get('/api/health', ({ res }) => {
+  const health = ({ res }) => {
     const stale = app.lastTick && app.now() - app.lastTick > Math.max(60e3, cfg.tickMs * 6);
     if (stale) res.statusCode = 503;
     // When the newest backup was taken (never where it is kept). A stale date here is worth an alert.
@@ -146,10 +147,18 @@ export function createApp(cfg, overrides = {}) {
     if (broken.length) res.statusCode = 503;
     return {
       ok: !!db.get('SELECT 1 AS ok').ok && !stale && !app.keyMismatch && !broken.length, version: VERSION,
-      worker: stale ? 'stalled' : broken.length ? `failing: ${broken.join(', ')}` : 'ok', last_backup: lastBackup,
+      problems: problems(app), worker: stale ? 'stalled' : broken.length ? `failing: ${broken.join(', ')}` : 'ok', last_backup: lastBackup,
       ...(cfg.holdSending ? { sending: 'held (HOLD_SENDING=1)' } : {}),
       ...(app.keyMismatch ? { keys: 'cannot be unlocked: wrong secret key' } : {}),
     };
+  };
+  router.get('/api/health', health, { public: true });
+  // For an uptime checker: the same answer, but a 503 when anything needs a person. Kept apart from /api/health because
+  // the host reads that one before it lets a new version start, and a paused brand must not block a fix from going out.
+  router.get('/api/health/alerts', ({ res }) => {
+    const h = health({ res });
+    if (h.problems.length) res.statusCode = 503;
+    return { ...h, ok: h.ok && !h.problems.length };
   }, { public: true });
   router.get('/api/session', ({ req }) => {
     const s = session(req);
