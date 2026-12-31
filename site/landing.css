@@ -159,6 +159,32 @@ section.closing { text-align: center; padding-bottom: 96px; }
 .calc output { display: block; font-size: 20px; font-weight: 700; min-height: 1.6em; }
 .grid + .fine, .grid + p, .calc + .fine { margin-top: 14px; }
 
+/* Klaviyo cost calculator: square corners and solid borders on this page. */
+.calc-page .btn, .calc-page .eyebrow, .calc-page .table-scroll, .calc-page input, .calc-page .cost-calc, .calc-page .cost-card, .calc-page .warn, .calc-page .calc-error, .calc-page .waitlist-note { border-radius: 0; }
+.waitlist-note { display: inline-block; margin: 18px 0 0; padding: 10px 14px; border: 2px solid var(--ink); background: var(--surface); font-weight: 750; }
+.cost-calc .waitlist-note, .closing .waitlist-note { display: block; }
+.calc-page .btn { font: inherit; font-weight: 800; cursor: pointer; }
+.cost-calc { background: var(--tint); border: 2px solid var(--ink); padding: 24px 26px; }
+.cost-calc label { display: block; font-weight: 750; margin: 16px 0 6px; }
+.cost-calc label:first-child { margin-top: 0; }
+.cost-calc .help { color: var(--ink-2); font-size: 15px; margin: 0 0 8px; }
+.cost-calc input { width: 100%; max-width: 280px; font: 700 22px var(--font); padding: 10px 12px; border: 2px solid var(--ink); background: var(--surface); color: var(--ink); }
+.cost-calc .actions { margin: 18px 0 0; }
+.calc-error { margin: 16px 0 0; padding: 12px 14px; border: 2px solid var(--bad); background: var(--surface); color: var(--bad); font-weight: 700; }
+.cost-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 20px 0 16px; }
+.cost-card { background: var(--surface); border: 2px solid var(--ink); padding: 18px 20px; }
+.cost-card.pick { background: var(--surface); }
+.cost-card h3 { margin-bottom: 10px; }
+.cost-card p { margin: 0 0 6px; }
+.cost-num { font-size: 28px; font-weight: 850; letter-spacing: -.02em; }
+.save-line { font-weight: 750; }
+.warn { margin: 12px 0 0; padding: 12px 14px; border: 2px solid var(--ink); background: var(--surface); }
+@media (max-width: 720px) {
+  .cost-grid { grid-template-columns: minmax(0, 1fr); }
+  .cost-calc { padding: 20px 18px; }
+  .calc-page .btn { width: 100%; }
+}
+
 @media (max-width: 900px) {
   .also { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .plans { grid-template-columns: minmax(0, 1fr); max-width: 520px; margin: 0 auto; }

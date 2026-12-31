@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+**Klaviyo cost calculator**
+- New public page at `/klaviyo-calculator`. Enter a contact count to compare Klaviyo Email list prices with Own Your Email at $9 a month. A savings figure appears only when a monthly send volume is entered and fits both plans. No email gate. Prices checked December 31, 2026.
+
 **A warning when email stops**
 - `/api/health` lists `problems`: email the sending service has not taken for 15 minutes, emails that keep failing, marketing paused for bounces or spam reports, a campaign that stopped itself, sending on hold, and a daily backup that failed or is over 36 hours old. It never names a brand or an address.
 - `/api/health/alerts` gives the same answer with a 503 when there is a problem, for an uptime checker. `/api/health` keeps its status code, so a paused brand cannot block a deploy.
