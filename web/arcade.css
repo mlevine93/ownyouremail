@@ -146,3 +146,49 @@ tr.click:hover td { background: var(--accent-soft); }
   .nav a[aria-current="page"]::after { animation: none; }
   .btn:active:not(:disabled) { transform: none; }
 }
+
+/* Own Your Replies (docs/REPLIES.md): the flat "Own Your" look, only on that page and its dialogs (.oyr). Everything
+   else keeps the skin above. Warm off-white page, 1px borders, 2px outline on buttons, no title bars or pixel labels. */
+.oyr { --ink: #101820; --ink-2: #4b463d; --ink-3: #5c574d; --line: #ddd8cc; --line-2: #ddd8cc; --field: #8f8a7d; --sunk: #f7f5ef; --accent-hover: #f5c400; --accent-soft: #fff6d1; color: var(--ink); }
+body:has(.oyr) { background-color: #f7f5ef; background-image: none; }
+.oyr.stack { gap: 22px; max-width: 1040px; }
+.oyr .pagehead { margin-bottom: 0; }
+.oyr h1 { font-size: clamp(24px, 3.6vw, 30px); font-weight: 850; line-height: 1.12; letter-spacing: -.02em; }
+.oyr h2 { font-size: 20px; font-weight: 750; letter-spacing: -.01em; }
+.oyr .pagehead p { font-size: 16px; max-width: 650px; }
+.oyr .card { border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+.oyr .card > h2 { margin: 0; }
+.oyr .rows > .row { padding: 14px 0; border-top: 1px solid var(--line); }
+.oyr .rows > .row:last-child { padding-bottom: 0; }
+.oyr .btn { border: 2px solid var(--ink); border-radius: 12px; min-height: 46px; padding: 9px 20px; font-size: 15px; justify-content: center; }
+.oyr .btn.small { min-height: 44px; padding: 7px 14px; font-size: 14px; font-weight: 700; }
+.oyr .btn.danger { border-color: var(--bad); }
+.oyr .btn:active:not(:disabled) { transform: translateY(1px); }
+.oyr .pill { font-family: var(--font); letter-spacing: 0; font-size: 13px; border: 1px solid currentColor; border-radius: 999px; }
+.oyr .note { border: 1px solid currentColor; border-radius: 10px; }
+.oyr select { border: 1px solid var(--field); border-radius: 10px; min-height: 46px; }
+.oyr input[type=checkbox] { accent-color: var(--ink); }
+.oyr .empty { text-align: left; padding: 0; }
+.oyr .empty h2 { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+.oyr .empty h2::before { content: none; }
+.oyr .empty p { margin: 0; max-width: 62ch; }
+.oyr table { border: 1px solid var(--line); }
+.oyr th { background: var(--ink); color: #fff; border: 0; font-family: var(--font); font-size: 13px; letter-spacing: 0; text-transform: none; padding: 11px 16px; }
+.oyr td { border-bottom: 1px solid var(--line); padding: 14px 16px; }
+.oyr tr:last-child td { border-bottom: 0; }
+.oyr td:nth-child(2) { white-space: nowrap; }
+.oyr :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.oyr .code { flex: 1 1 260px; background: var(--sunk); border: 1px solid var(--line); padding: 12px 14px; font-size: 15px; word-break: break-all; }
+.modal.oyr { border: 1px solid var(--ink); border-radius: 14px; }
+.modal.oyr > header { background: none; color: var(--ink); border: 0; margin: 0 -24px 6px; padding: 18px 18px 0 24px; }
+.modal.oyr > header h2 { font-size: 20px; font-weight: 800; }
+.modal.oyr > header .btn { border-color: transparent; padding: 7px; min-width: 44px; }
+.modal.oyr > header .btn:hover { border-color: var(--ink); }
+.modal.oyr > header :focus-visible { outline-color: var(--focus); }
+.modal.oyr > footer { background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; }
+@media (max-width: 640px) {
+  .oyr .card { padding: 18px 16px; }
+  .oyr .pagehead > .row, .oyr .pagehead .btn, .modal.oyr > footer .btn { width: 100%; }
+  .modal.oyr > footer { flex-direction: column-reverse; }
+  .oyr td { border: 0; padding: 4px 0; } .oyr tr { border-color: var(--line); }
+}

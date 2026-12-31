@@ -10,7 +10,7 @@ test('no shadows behind boxes, in the app or on the landing page', () => {
     const hits = css.match(/[^{};]*(?:box-shadow|text-shadow|drop-shadow)[^;}]*/g) || [];
     assert.deepEqual(hits, [], `${file} has a shadow`);
   }
-  for (const file of ['web/app.js', 'web/ui.js', 'web/components.js', 'web/pages/main.js', 'web/pages/people.js', 'web/pages/sending.js', 'web/pages/settings.js', 'web/pages/logins.js']) {
+  for (const file of ['web/app.js', 'web/ui.js', 'web/components.js', 'web/pages/main.js', 'web/pages/people.js', 'web/pages/sending.js', 'web/pages/settings.js', 'web/pages/logins.js', 'web/pages/replies.js', 'server/replies.js']) {
     assert.ok(!/boxShadow|box-shadow/.test(read(file)), `${file} sets a shadow`);
   }
 });

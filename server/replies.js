@@ -257,15 +257,15 @@ export function repliesApiRoutes(r, app) {
 }
 
 // ---------- public pages ----------
-const PAGE_CSS = (t) => `body{margin:0;background:${t.bg};color:${t.text};font-family:${t.font};line-height:1.55}main{max-width:480px;margin:6vh auto;padding:28px;background:${t.card};border-radius:${t.radius}px}
-h1{font-size:24px;margin:0 0 12px;line-height:1.25}p{margin:0 0 14px}.brand{font-size:14px;color:${t.muted};margin:0 0 6px;font-weight:600}.offer{white-space:pre-wrap;margin:0 0 18px;font-size:17px}
-.btn{display:inline-block;font:inherit;font-weight:700;background:${t.primary};color:${t.button_text};border:0;border-radius:${Math.min(t.radius, 24)}px;padding:13px 22px;cursor:pointer;text-decoration:none;min-height:24px}
-.host{display:block;font-size:13px;color:${t.muted};margin:6px 0 0}hr{border:0;border-top:1px solid #d8dce3;margin:24px 0}
-input[type=email]{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:0 0 12px;border:1px solid #9aa3b2;border-radius:8px;font-size:16px}
+const PAGE_CSS = (t) => `body{margin:0;background:${t.bg};color:${t.text};font-family:${t.font};line-height:1.55}main{max-width:480px;margin:6vh auto;padding:32px;background:${t.card};border:1px solid ${t.text};border-radius:${Math.min(t.radius, 14)}px}
+h1,h2{font-family:${t.heading_font};text-wrap:balance}h1{font-size:28px;font-weight:800;margin:0 0 14px;line-height:1.15}h2{font-size:20px;margin:0 0 12px}p{margin:0 0 14px}.brand{font-size:14px;color:${t.muted};margin:0 0 6px;font-weight:600}.offer{white-space:pre-wrap;margin:0 0 18px;font-size:17px}
+.btn{display:inline-block;font:inherit;font-weight:700;background:${t.primary};color:${t.button_text};border:2px solid ${t.text};border-radius:${Math.min(t.radius, 24)}px;padding:12px 22px;cursor:pointer;text-decoration:none;min-height:24px}.btn:active{transform:translateY(1px)}a:not(.btn){color:inherit}
+.host{display:block;font-size:13px;color:${t.muted};margin:6px 0 0}hr{border:0;border-top:1px solid #ddd8cc;margin:24px 0}
+input[type=email]{font:inherit;width:100%;box-sizing:border-box;padding:13px 12px;margin:0 0 14px;border:1px solid #8f8a7d;border-radius:${Math.min(t.radius, 10)}px;font-size:16px}
 label{display:block;font-size:15px;margin:0 0 6px}.agree{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px}.agree input{width:22px;height:22px;margin:2px 0 0;flex:none}
 .muted{color:${t.muted};font-size:13px}.hp{position:absolute;left:-9999px}.note{background:#fff4d6;color:#5c4400;border-radius:8px;padding:10px 12px;font-size:14px;margin:0 0 16px}.err{color:#b42318}
 .btn:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid ${t.primary};outline-offset:2px}
-@media(max-width:520px){main{margin:0;min-height:100vh;border-radius:0;padding:24px 18px}.btn{display:block;width:100%;box-sizing:border-box;text-align:center}}`;
+@media(max-width:520px){main{margin:0;min-height:100vh;box-sizing:border-box;border:0;border-radius:0;padding:24px 18px}.btn{display:block;width:100%;box-sizing:border-box;text-align:center}}`;
 export function offerPage(brand, title, inner) {
   const t = themeOf(brand || {});
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${esc(title)}</title><style>${PAGE_CSS(t)}</style></head><body><main>${inner}</main></body></html>`;
@@ -290,7 +290,7 @@ export function renderOffer(app, c, brand, { preview = false, error = '', email 
     if (!open) parts.push(`<p class="muted">Sign-up for this offer is closed. Everything above is still yours.</p>`);
     else {
       const form = [
-        '<h2 style="font-size:18px;margin:0 0 10px">Want more?</h2>',
+        '<h2>Want more?</h2>',
         error ? `<p class="err" role="alert">${esc(error)}</p>` : '',
         `<label for="e">Your email</label><input id="e" name="email" type="email" autocomplete="email" required value="${esc(email)}"${preview ? ' disabled' : ''}>`,
         `<div class="agree"><input id="a" name="agree" type="checkbox" value="yes" required${preview ? ' disabled' : ''}><label for="a" style="margin:0">${esc(c.signup_text)}</label></div>`,
