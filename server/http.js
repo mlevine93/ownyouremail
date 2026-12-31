@@ -113,6 +113,20 @@ export function serveStatic(root, pathname, res) {
   return true;
 }
 
+// HEAD must send the same headers as GET and no body. Handlers still write as usual; this drops the bytes.
+export function omitBody(res) {
+  const end = res.end.bind(res);
+  res.write = (chunk, encoding, cb) => {
+    const done = typeof chunk === 'function' ? chunk : typeof encoding === 'function' ? encoding : cb;
+    if (typeof done === 'function') done();
+    return true;
+  };
+  res.end = (chunk, encoding, cb) => {
+    const done = typeof chunk === 'function' ? chunk : typeof encoding === 'function' ? encoding : cb;
+    return end(done);
+  };
+}
+
 export function sendJson(res, status, data, headers = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(body), ...headers });
