@@ -286,9 +286,7 @@ function start() {
     if (klaviyoOver) {
       klaviyoOver.hidden = !out.overKlaviyoEmails;
       if (out.overKlaviyoEmails) {
-        document.getElementById('klaviyo-over-tier').textContent = COUNT.format(out.tierMax);
         document.getElementById('klaviyo-over-included').textContent = COUNT.format(out.klaviyoEmails);
-        document.getElementById('klaviyo-over-sent').textContent = COUNT.format(out.emails);
       }
     }
 

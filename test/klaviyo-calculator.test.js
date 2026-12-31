@@ -23,6 +23,9 @@ test('pricing data keeps the checked date and the verified boundary prices', () 
   assert.match(html, /Own Your Email's hosted plan is waitlist only right now/);
   assert.match(html, /Not comparable/);
   assert.match(html, /Yearly savings if you send one email to every contact, and that volume is 20,000 or fewer/);
+  assert.match(html, /Klaviyo's tier for your list includes/);
+  assert.match(html, /Sending more means upgrading or paying Klaviyo's overage fees, so we can't give an exact price/);
+  assert.match(html, /https:\/\/help\.klaviyo\.com\/hc\/en-us\/articles\/115000976672/);
 });
 
 test('tier boundaries pick the verified Klaviyo Email price', () => {
