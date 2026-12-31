@@ -13,7 +13,7 @@ async function start(landing) {
 test('the landing page is off unless LANDING turns it on', async () => {
   const off = await start('');
   try {
-    for (const p of ['/welcome', '/landing.css', '/landing.js', '/landing.html', '/welcome/shots/home.jpg', '/og.png', '/favicon.svg', '/llms.txt', '/guides/move-from-klaviyo']) assert.equal((await off.get(p)).status, 404, p);
+    for (const p of ['/welcome', '/landing.css', '/landing.js', '/landing.html', '/welcome/shots/home.jpg', '/og.png', '/favicon.svg', '/llms.txt', '/guides/move-from-klaviyo', '/klaviyo-calculator', '/klaviyo-calculator.js']) assert.equal((await off.get(p)).status, 404, p);
     assert.equal((await off.get('/')).status, 200, 'the app itself still loads');
   } finally { await off.inst.stop(); }
 
@@ -63,6 +63,22 @@ test('the landing page is off unless LANDING turns it on', async () => {
       assert.match(cmpHtml.match(/<h1>(.*?)<\/h1>/)[1].toLowerCase(), new RegExp(`${tool} alternative`), `${p}: the headline names the search people type`);
     }
     assert.equal((await on.get('/klaviyo.js')).status, 200);
+    const calc = await on.get('/klaviyo-calculator');
+    assert.equal(calc.status, 200);
+    const calcHtml = await calc.text();
+    assert.match(calcHtml, /<link rel="canonical" href="https:\/\/ownyouremail.io\/klaviyo-calculator">/);
+    assert.match(calcHtml, /<script type="module" src="\/klaviyo-calculator.js"><\/script>/);
+    assert.doesNotMatch(calcHtml.replace('<script src="/landing.js"></script>', '').replace('<script type="module" src="/klaviyo-calculator.js"></script>', ''), /<script|<style| style=| on[a-z]+=/);
+    assert.doesNotMatch(calcHtml, /\bAI\b/);
+    assert.doesNotMatch(calcHtml, /[\u2013\u2014;]/);
+    assert.match(calcHtml, /Join the waitlist/);
+    assert.match(calcHtml, /Own Your Email's hosted plan is waitlist only right now/);
+    assert.match(calcHtml, /Not comparable/);
+    assert.match(calcHtml, /Run it yourself for free/);
+    assert.match(calcHtml, /href="\/klaviyo-alternative"/);
+    assert.match(await (await on.get('/welcome')).text(), /href="\/klaviyo-calculator"/);
+    assert.match(await (await on.get('/klaviyo-alternative')).text(), /href="\/klaviyo-calculator"/);
+    assert.equal((await on.get('/klaviyo-calculator.js')).status, 200);
     // Guides: same strict rules; their only inline block is an Article data block, which is never run.
     for (const p of ['/guides/klaviyo-active-profiles', '/guides/move-from-klaviyo']) {
       const g = await on.get(p);
@@ -80,7 +96,7 @@ test('the landing page is off unless LANDING turns it on', async () => {
     }
     assert.equal((await on.get('/guides/nope')).status, 404);
     // Share previews: every public page names the same absolute 1200x630 picture, and it is served as a PNG.
-    for (const p of ['/welcome', '/klaviyo-alternative', '/mailchimp-alternative', '/omnisend-alternative', '/guides/klaviyo-active-profiles', '/guides/move-from-klaviyo']) {
+    for (const p of ['/welcome', '/klaviyo-alternative', '/klaviyo-calculator', '/mailchimp-alternative', '/omnisend-alternative', '/guides/klaviyo-active-profiles', '/guides/move-from-klaviyo']) {
       const h = await (await on.get(p)).text();
       for (const tag of ['og:title', 'og:description', 'og:type', 'og:site_name', 'og:image:width', 'og:image:height', 'og:image:alt', 'twitter:title', 'twitter:description']) assert.match(h, new RegExp(`<meta (property|name)="${tag}" content="[^"]+">`), `${p} ${tag}`);
       assert.match(h, new RegExp(`<meta property="og:url" content="https://ownyouremail.io${p}">`), p);
@@ -88,7 +104,7 @@ test('the landing page is off unless LANDING turns it on', async () => {
       assert.match(h, /<meta name="twitter:card" content="summary_large_image">/, p);
       assert.match(h, /<meta name="twitter:image" content="https:\/\/ownyouremail\.io\/og\.png">/, p);
     }
-    for (const p of ['/welcome', '/klaviyo-alternative', '/mailchimp-alternative', '/omnisend-alternative']) assert.match(await (await on.get(p)).text(), /<link rel="icon" href="\/favicon\.svg" type="image\/svg\+xml">/, p);
+    for (const p of ['/welcome', '/klaviyo-alternative', '/klaviyo-calculator', '/mailchimp-alternative', '/omnisend-alternative']) assert.match(await (await on.get(p)).text(), /<link rel="icon" href="\/favicon\.svg" type="image\/svg\+xml">/, p);
     const icon = await on.get('/favicon.svg');
     assert.equal(icon.status, 200);
     assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
@@ -107,7 +123,8 @@ test('the landing page is off unless LANDING turns it on', async () => {
     const robots = await (await on.get('/robots.txt')).text();
     assert.match(robots, /Sitemap: https:\/\/ownyouremail\.io\/sitemap\.xml/);
     assert.doesNotMatch(robots, /Disallow: \/\s*$/m, 'page styles and scripts stay crawlable');
-    assert.match(await (await on.get('/sitemap.xml')).text(), /klaviyo-alternative[\s\S]*mailchimp-alternative[\s\S]*omnisend-alternative[\s\S]*guides\/klaviyo-active-profiles[\s\S]*guides\/move-from-klaviyo/);
+    assert.match(await (await on.get('/sitemap.xml')).text(), /klaviyo-alternative[\s\S]*klaviyo-calculator[\s\S]*mailchimp-alternative[\s\S]*omnisend-alternative[\s\S]*guides\/klaviyo-active-profiles[\s\S]*guides\/move-from-klaviyo/);
+    assert.match(await (await on.get('/llms.txt')).text(), /klaviyo-calculator/);
     assert.match(await (await on.get('/')).text(), /<div id="app"|<body/i, '"/" is still the app');
   } finally { await on.inst.stop(); }
 

@@ -305,6 +305,8 @@ export function publicRoutes(r, app) {
   // The page has one address. This also keeps the file from being served as a plain static file when the page is off.
   r.get('/landing.js', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'landing.js'), 'text/javascript; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
   r.get('/klaviyo-alternative', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'klaviyo.html'), 'text/html; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
+  r.get('/klaviyo-calculator', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'klaviyo-calculator.html'), 'text/html; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
+  r.get('/klaviyo-calculator.js', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'klaviyo-calculator.js'), 'text/javascript; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
   r.get('/mailchimp-alternative', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'mailchimp.html'), 'text/html; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
   r.get('/omnisend-alternative', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'omnisend.html'), 'text/html; charset=utf-8', 'no-cache'), { public: true, limit: [600, 60e3] });
   // Guides: plain articles for people searching how Klaviyo bills and how to move.
@@ -314,7 +316,7 @@ export function publicRoutes(r, app) {
   r.get('/favicon.svg', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'favicon.svg'), 'image/svg+xml', 'public, max-age=86400'), { public: true, limit: [3000, 60e3] });
   r.get('/og.png', ({ res }) => landingFile(res, path.join(repoRoot, 'site', 'og.png'), 'image/png', 'public, max-age=3600'), { public: true, limit: [3000, 60e3] });
   // Search engines: only the public pages, and only when the page is fully on (not "review").
-  const SITE_PAGES = ['/welcome', '/klaviyo-alternative', '/mailchimp-alternative', '/omnisend-alternative', '/guides/klaviyo-active-profiles', '/guides/move-from-klaviyo'];
+  const SITE_PAGES = ['/welcome', '/klaviyo-alternative', '/klaviyo-calculator', '/mailchimp-alternative', '/omnisend-alternative', '/guides/klaviyo-active-profiles', '/guides/move-from-klaviyo'];
   const siteText = (res, type, body) => {
     if (landingMode() !== 'on') fail(404, 'Not found.');
     res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=3600' });

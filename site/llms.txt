@@ -15,6 +15,7 @@ Hosted plans are open by waitlist only right now. Made by Mack Levine; it has se
 ## Pages
 - [Home](https://ownyouremail.io/welcome): features, prices and FAQ
 - [Klaviyo alternative](https://ownyouremail.io/klaviyo-alternative): how Klaviyo bills and a yearly savings calculator
+- [Klaviyo cost calculator](https://ownyouremail.io/klaviyo-calculator): compare Klaviyo Email list prices from a contact count with Own Your Email at $9 a month
 - [Mailchimp alternative](https://ownyouremail.io/mailchimp-alternative)
 - [Omnisend alternative](https://ownyouremail.io/omnisend-alternative)
 - [How Klaviyo bills for active profiles](https://ownyouremail.io/guides/klaviyo-active-profiles): what counts, why the bill rises, how to lower it
